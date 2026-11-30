@@ -17,7 +17,7 @@ import { unreadCount } from '../components/MessageBox.jsx';
 import ChatDock from '../components/ChatDock.jsx';
 import { productLabel, asTargetArray } from '../data/products.js';
 import {
-    groupPlatforms, kolInScope, contentTypesOf, mediaFor, quotaOf,
+    groupPlatforms, kolInScope, linkPlatformsForGroup, hasCustomGroupPlatforms, contentTypesOf, mediaFor, quotaOf,
     toBlocks, blockKol, blocksKol, blocksBudget, num, isSplitBudget, hasOwnConcepts,
     contentCells, cellKeyOf, cellKey, clipCountFor, targetFor, groupNoGencode, productsFor, allocsInScope, conceptOneLine,
     isKolSplit, productKolOf, productKolProgress, productRows, rowBudgetOf, cartFor, needCart, cartOverride
@@ -315,11 +315,14 @@ function ScopeProducts({ codes, limit = 6 }) {
 }
 
 // แถบลิงก์เอเจนซี่ 1 อัน — ย่อเป็นบรรทัดเดียว (ชื่อ + สรุปขอบเขต + ปุ่ม) กด ▾ เพื่อดู URL + สินค้าเต็ม
-function AgencyLinkRow({ l, url, copied, onCopy, onEdit, onDelete, onChat, unread = 0, projectId, boundTo }) {
+function AgencyLinkRow({ l, url, copied, onCopy, onEdit, onDelete, onChat, unread = 0, projectId, boundTo, groups = [] }) {
     const reports = l.reports || [];
     const [open, setOpen] = useState(false);
     const prods = l.products || [];
     const plats = l.platforms || [];
+    // Platform ต่อกลุ่ม (30 พ.ย. 2026): กลุ่มที่ตั้งเฉพาะไว้ (เช่น กลุ่ม 2 ทำ Facebook ด้วย) — เลขกลุ่มตามลำดับในแคมเปญ
+    const customGroups = groups.map((g, gi) => ({ g, gi })).filter(({ g }) => (l.groups || []).includes(g.key) && hasCustomGroupPlatforms(l, g));
+    const customText = customGroups.map(({ g, gi }) => `กลุ่มที่ ${gi + 1}: ${linkPlatformsForGroup(l, g).join(' · ')}`);
     return (
         <div className="alp-item">
             <div className="alp-item-top">
@@ -333,6 +336,11 @@ function AgencyLinkRow({ l, url, copied, onCopy, onEdit, onDelete, onChat, unrea
                     {l.kol_count > 0 && <span className="alp-sv-chip kol">⭐ {l.kol_count} KOL</span>}
                     <span className="alp-sv-chip prod">{prods.length ? `${prods.length} สินค้า` : 'ทุกสินค้า'}</span>
                     {plats.length ? plats.map(p => <span className="alp-sv-chip plat" key={p}>{p}</span>) : <span className="alp-sv-chip plat">ทุก Platform</span>}
+                    {customGroups.length > 0 && (
+                        <span className="alp-sv-chip plat custom" title={'ตั้ง Platform เฉพาะกลุ่ม\n' + customText.join('\n')}>
+                            🎯 ต่อกลุ่ม: {customGroups.map(({ gi }) => gi + 1).join(', ')}
+                        </span>
+                    )}
                     <span className={'alp-sv-chip rep' + (reports.length ? ' has' : '')} title="Report ที่เอเจนซี่ส่งเข้ามา">
                         📊 {reports.length ? `${reports.length} ไฟล์` : 'ยังไม่ส่ง'}
                     </span>
@@ -348,6 +356,12 @@ function AgencyLinkRow({ l, url, copied, onCopy, onEdit, onDelete, onChat, unrea
             {open && (
                 <div className="alp-detail">
                     <input className="alp-url" readOnly value={url} onFocus={e => e.target.select()} />
+                    {customGroups.length > 0 && (
+                        <div className="alp-scope-view">
+                            <span className="alp-sv-lbl">Platform ต่อกลุ่ม:</span>
+                            {customText.map(t => <span className="alp-sv-chip plat custom" key={t}>{t}</span>)}
+                        </div>
+                    )}
                     {prods.length > 0 && (
                         <div className="alp-scope-view">
                             <span className="alp-sv-lbl">สินค้า:</span>
@@ -429,7 +443,9 @@ export default function ProjectDetail() {
     useEffect(() => { if (showLinks) loadAgencyAccounts(); }, [showLinks, showCreate]);
     const [newLinkGroups, setNewLinkGroups] = useState([]);   // key ของกลุ่มที่เอเจนซี่เจ้านี้รับผิดชอบ
     const [newLinkProducts, setNewLinkProducts] = useState([]);
-    const [newLinkPlatforms, setNewLinkPlatforms] = useState([]);
+    const [newLinkPlatforms, setNewLinkPlatforms] = useState([]);   // ค่ากลางของทุกกลุ่ม (ข้อ 1)
+    // Platform ต่อกลุ่ม (30 พ.ย. 2026) { key: [Platform ทั้งชุดของกลุ่มนั้น] } — เก็บเฉพาะกลุ่มที่ต่างจากค่ากลาง
+    const [newLinkGroupPlats, setNewLinkGroupPlats] = useState({});
     const [newLinkKol, setNewLinkKol] = useState('');
     const [copiedToken, setCopiedToken] = useState('');
     const [stage, setStage] = useState('all');   // ตัวกรองขั้นงานจากการ์ดสรุป
@@ -498,7 +514,9 @@ export default function ProjectDetail() {
     }
     async function createLink() {
         // แปลงตัวเลือกใน dropdown เป็นข้อมูลที่ server เข้าใจ
-        const body = { products: newLinkProducts, platforms: newLinkPlatforms, kol_count: Number(newLinkKol) || 0, groups: newLinkGroups };
+        const sentGp = groupPlatsToSend();
+        const body = { products: newLinkProducts, platforms: newLinkPlatforms, kol_count: Number(newLinkKol) || 0, groups: newLinkGroups,
+            group_platforms: sentGp };
         if (linkPick === '__NEW__') {
             if (!newLinkName.trim()) { alert('กรุณาใส่ชื่อบัญชีเอเจนซี่'); return; }
             body.new_agency_username = newLinkName.trim();
@@ -514,7 +532,8 @@ export default function ProjectDetail() {
                 setNewAccount({ username: res.data.agency_account.username, password: res.data.temp_password });
                 setPwCopied(false);
             }
-            setNewLinkName(''); setNewLinkGroups([]); setNewLinkProducts([]); setNewLinkPlatforms([]); setNewLinkKol(''); setLinkPick('');
+            warnGroupPlatsNotSaved(sentGp, res.data);
+            setNewLinkName(''); setNewLinkGroups([]); setNewLinkProducts([]); setNewLinkPlatforms([]); setNewLinkGroupPlats({}); setNewLinkKol(''); setLinkPick('');
             setShowCreate(false);
             loadLinks();
             loadAgencyAccounts();
@@ -522,45 +541,82 @@ export default function ProjectDetail() {
     }
     // สินค้าของ Platform ที่เลือก (ตามที่เจ้าของโปรเจคผูกไว้ในกลุ่มโฆษณา) — ถ้ายังไม่เลือก Platform = ว่าง
     // ติ๊กกลุ่ม = ได้ Platform/สินค้า/จำนวน KOL ของกลุ่มนั้นมาทั้งชุด ไม่ต้องไล่เลือกเอง
+    // Platform ต่อกลุ่มที่เก็บ/ส่ง: เฉพาะกลุ่มที่ติ๊กอยู่ · เฉพาะ Platform ที่กลุ่มมีจริง
+    // ไม่ตัดกลุ่มที่บังเอิญเท่าค่ากลาง — ตั้งเฉพาะกลุ่มแล้วคงไว้จนกด "↺ ตามข้อ 1" (ค่ากลางเปลี่ยนทีหลังกลุ่มนี้ไม่เปลี่ยนตาม · ผลรีวิว 30 พ.ย.)
+    function pickedGroupPlats(keys, map) {
+        const out = {};
+        (project?.ad_groups || []).forEach(g => {
+            if (keys.includes(g.key) && hasCustomGroupPlatforms({ group_platforms: map }, g)) out[g.key] = linkPlatformsForGroup({ group_platforms: map }, g);
+        });
+        return out;
+    }
+    const groupPlatsToSend = () => pickedGroupPlats(newLinkGroups, newLinkGroupPlats);
+    // ขอบเขตเปลี่ยน (กลุ่ม / ค่ากลาง / Platform ต่อกลุ่ม) → จำนวน KOL + สินค้าที่เลือกได้ตามใหม่ทั้งชุด
+    // groupsChanged = ติ๊ก/เอาติ๊กกลุ่ม (เอาออกหมด = ล้างจำนวน KOL) · เปลี่ยน Platform ตอนยังไม่ติ๊กกลุ่ม = ไม่แตะจำนวนที่พิมพ์ไว้ (เหมือนเดิม)
+    function applyLinkScope(keys, plats, map, groupsChanged = false) {
+        const gp = pickedGroupPlats(keys, map);
+        setNewLinkGroups(keys);
+        setNewLinkPlatforms(plats);
+        setNewLinkGroupPlats(gp);
+        // นับเฉพาะจำนวนคนของ Platform ที่เจ้านี้รับผิดชอบในแต่ละกลุ่ม ไม่ใช่ยอดทั้งกลุ่ม
+        if (keys.length) setNewLinkKol(String(kolInScope(project?.ad_groups, keys, plats, gp)));
+        else if (groupsChanged) setNewLinkKol('');
+        // เอาสินค้าที่หลุดขอบเขตออก (ยังไม่เลือก Platform = ยังเลือกสินค้าไม่ได้ → ล้าง)
+        const valid = new Set(productsForScope(keys, plats, gp));
+        setNewLinkProducts(prods => prods.filter(c => valid.has(c)));
+    }
+    // ติ๊กกลุ่ม = ได้ Platform/สินค้า/จำนวน KOL ของกลุ่มนั้นมาทั้งชุด ไม่ต้องไล่เลือกเอง
     function toggleNewGroup(key) {
         const next = newLinkGroups.includes(key) ? newLinkGroups.filter(k => k !== key) : [...newLinkGroups, key];
-        setNewLinkGroups(next);
         const picked = (project?.ad_groups || []).filter(g => next.includes(g.key));
-        // Platform/สินค้าที่เลือกไว้ ต้องไม่หลุดขอบเขตกลุ่มใหม่
+        // ค่ากลางที่เลือกไว้ ต้องไม่หลุดขอบเขตกลุ่มใหม่
         let plats = newLinkPlatforms;
         if (picked.length) {
             const gp = [...new Set(picked.flatMap(g => groupPlatforms(g)))];
-            const gc = [...new Set(picked.flatMap(g => g.products || []))];
             plats = newLinkPlatforms.filter(p => gp.includes(p));
-            setNewLinkPlatforms(plats);
-            setNewLinkProducts(cur => cur.filter(c => gc.includes(c)));
         }
-        // นับเฉพาะจำนวนคนของ Platform ที่เจ้านี้รับผิดชอบ ไม่ใช่ยอดทั้งกลุ่ม
-        setNewLinkKol(next.length ? String(kolInScope(project?.ad_groups, next, plats)) : '');
+        applyLinkScope(next, plats, newLinkGroupPlats, true);
     }
-    const productsForPlatforms = plats => {
+    // สินค้าที่เลือกได้ = สินค้าของ Platform ที่เจ้านี้รับผิดชอบในแต่ละกลุ่ม (ตามบล็อก Platform ของกลุ่ม)
+    // ยังไม่เลือก Platform (ข้อ 1) = ว่าง เหมือนเดิม
+    function productsForScope(keys, plats, map) {
         if (!plats.length) return [];
         const set = new Set();
-        // เทียบกับทุก Platform ของกลุ่ม ไม่ใช่แค่ g.platform ตัวเดียว
-        // ไม่งั้นกลุ่มที่ลง TikTok+Instagram จะไม่มีสินค้าขึ้นตอนเลือก Instagram
-        const pool = newLinkGroups.length
-            ? (project?.ad_groups || []).filter(g => newLinkGroups.includes(g.key))
-            : (project?.ad_groups || []);
+        const all = project?.ad_groups || [];
+        const pool = keys.length ? all.filter(g => keys.includes(g.key)) : all;
         pool.forEach(g => {
-            if (groupPlatforms(g).some(pf => plats.includes(pf))) (g.products || []).forEach(c => set.add(c));
+            // เทียบกับทุก Platform ของกลุ่ม ไม่ใช่แค่ g.platform ตัวเดียว (กลุ่ม TikTok+Instagram ต้องมีสินค้าตอนเลือก Instagram)
+            const eff = keys.length
+                ? linkPlatformsForGroup({ platforms: plats, group_platforms: map }, g)
+                : groupPlatforms(g).filter(p => plats.includes(p));
+            eff.forEach(p => productsFor(g, p).forEach(c => set.add(c)));
         });
         return [...set];
-    };
+    }
     const toggleNewProduct = code => setNewLinkProducts(a => a.includes(code) ? a.filter(x => x !== code) : [...a, code]);
     const toggleNewPlatform = p => {
         const next = newLinkPlatforms.includes(p) ? newLinkPlatforms.filter(x => x !== p) : [...newLinkPlatforms, p];
-        setNewLinkPlatforms(next);
-        // ตัด/เพิ่ม Platform แล้วจำนวนคนที่เจ้านี้รับผิดชอบก็เปลี่ยนตาม
-        if (newLinkGroups.length) setNewLinkKol(String(kolInScope(project?.ad_groups, newLinkGroups, next)));
-        // เอาสินค้าที่ไม่อยู่ใน Platform ที่เหลือออก
-        const valid = new Set(productsForPlatforms(next));
-        setNewLinkProducts(prods => prods.filter(c => valid.has(c)));
+        // ตัด/เพิ่ม Platform แล้วจำนวนคนที่เจ้านี้รับผิดชอบ + สินค้าก็เปลี่ยนตาม (กลุ่มที่ตั้งเฉพาะไว้คงชุดของตัวเอง)
+        applyLinkScope(newLinkGroups, next, newLinkGroupPlats);
     };
+    // ปุ่ม Platform ใต้กลุ่มที่ติ๊กไว้ (30 พ.ย. 2026) — เปิด/ปิด Platform ของกลุ่มนั้นกลุ่มเดียว
+    // ต้องเหลืออย่างน้อย 1 · กลับไปเท่าค่ากลาง = เลิกตั้งเฉพาะกลุ่ม (ตามค่ากลางต่อไป)
+    function toggleGroupPlatform(g, p) {
+        const cur = linkPlatformsForGroup({ platforms: newLinkPlatforms, group_platforms: newLinkGroupPlats }, g);
+        const next = cur.includes(p) ? cur.filter(x => x !== p) : groupPlatforms(g).filter(x => cur.includes(x) || x === p);
+        if (!next.length) return;
+        const map = { ...newLinkGroupPlats };
+        // กดจนเท่าค่ากลาง = เลิกตั้งเฉพาะกลุ่ม (กลับไปตามข้อ 1)
+        const def = linkPlatformsForGroup({ platforms: newLinkPlatforms }, g);
+        if (next.length === def.length && next.every(x => def.includes(x))) delete map[g.key];
+        else map[g.key] = next;
+        applyLinkScope(newLinkGroups, newLinkPlatforms, map);
+    }
+    function resetGroupPlatforms(g) {
+        const map = { ...newLinkGroupPlats };
+        delete map[g.key];
+        applyLinkScope(newLinkGroups, newLinkPlatforms, map);
+    }
     // แก้ลิงก์เดิม — ใช้ฟอร์มเดียวกับตอนสร้าง แค่เติมค่าเดิมเข้าไปก่อน
     function startEdit(l) {
         const bound = agencyAccounts.find(a => (a.agency_tokens || []).includes(l.token));
@@ -570,25 +626,38 @@ export default function ProjectDetail() {
         setNewLinkGroups([...(l.groups || [])]);
         setNewLinkProducts([...(l.products || [])]);
         setNewLinkPlatforms([...(l.platforms || [])]);
+        setNewLinkGroupPlats({ ...(l.group_platforms || {}) });
         setNewLinkKol(l.kol_count ? String(l.kol_count) : '');
         setShowCreate(true);
     }
     function resetLinkForm() {
         setShowCreate(false); setEditToken(null); setLinkPick('');
-        setNewLinkName(''); setNewLinkGroups([]); setNewLinkProducts([]); setNewLinkPlatforms([]); setNewLinkKol('');
+        setNewLinkName(''); setNewLinkGroups([]); setNewLinkProducts([]); setNewLinkPlatforms([]); setNewLinkGroupPlats({}); setNewLinkKol('');
+    }
+    // server ที่ยังไม่รีสตาร์ตหลัง deploy ไม่รู้จัก group_platforms → บันทึกช่องอื่นแต่ทิ้งค่านี้ (คืน 200 ปกติ)
+    // server ใหม่ echo กลับมาเสมอเมื่อมีค่า — ไม่เห็น = บอกผู้ใช้ให้ตั้งใหม่ทีหลัง ไม่ปล่อยให้เข้าใจว่าบันทึกแล้ว
+    function warnGroupPlatsNotSaved(sent, saved) {
+        const keys = Object.keys(sent || {});
+        const got = (saved && saved.group_platforms) || {};
+        if (keys.length && keys.some(k => !(got[k] || []).length)) {
+            alert('บันทึกลิงก์แล้ว แต่ Platform ที่ตั้งเฉพาะกลุ่มยังไม่ถูกบันทึก (ระบบกำลังอัปเดต)\nรอสักครู่ แล้วกด "แก้ไข" ลิงก์นี้เพื่อตั้ง Platform เฉพาะกลุ่มอีกครั้ง');
+        }
     }
     async function saveLinkEdit() {
+        const sentGp = groupPlatsToSend();
         const body = {
             name: newLinkName.trim() || undefined,
             products: newLinkProducts, platforms: newLinkPlatforms,
             groups: newLinkGroups,
+            group_platforms: sentGp,   // ส่งทุกครั้ง ({} = ล้างที่เคยตั้งไว้)
             kol_count: Number(newLinkKol) || 0
         };
         // เปลี่ยนบัญชีที่ผูก: พิมพ์ชื่อเอง = ถอดบัญชีออกจากลิงก์นี้
         if (linkPick === '__FREE__') body.agency_user_id = null;
         else if (linkPick && linkPick !== '__NEW__') body.agency_user_id = Number(linkPick.slice(1));
         try {
-            await api(`/projects/${id}/agency-links/${editToken}`, { method: 'PUT', body });
+            const res = await api(`/projects/${id}/agency-links/${editToken}`, { method: 'PUT', body });
+            warnGroupPlatsNotSaved(sentGp, res.data);
             resetLinkForm();
             loadLinks();
             loadAgencyAccounts();
@@ -723,7 +792,7 @@ export default function ProjectDetail() {
 
     const kols = project.kols || [];
     // สินค้าที่เลือกได้ = เฉพาะสินค้าของ Platform ที่รับผิดชอบ (เลือก Platform ก่อน)
-    const availProducts = productsForPlatforms(newLinkPlatforms);
+    const availProducts = productsForScope(newLinkGroups, newLinkPlatforms, newLinkGroupPlats);
     // Platform ที่โปรเจคนี้มี (ให้เลือกได้เฉพาะที่เจ้าของโปรเจคตั้งไว้)
     const linkGroups = project.ad_groups || [];
     // แคมเปญที่มีกลุ่มแล้ว ต้องติ๊กอย่างน้อย 1 กลุ่มก่อนถึงจะบันทึกได้
@@ -1344,6 +1413,7 @@ export default function ProjectDetail() {
                                         onEdit={() => startEdit(l)}
                                         onDelete={() => deleteLink(l.token)}
                                         projectId={id}
+                                        groups={project.ad_groups || []}
                                         unread={chatUnread[l.token] || 0}
                                         boundTo={(agencyAccounts.find(a => (a.agency_tokens || []).includes(l.token)) || {}).username}
                                         onChat={() => window.dispatchEvent(new CustomEvent('kol:open-chat', {
@@ -1355,7 +1425,7 @@ export default function ProjectDetail() {
                         )}
                     {/* ปุ่มเปิดฟอร์มเพิ่มเอเจนซี่ (ซ่อนฟอร์มไว้ก่อน) */}
                     {!showCreate && (
-                        <button type="button" className="alp-add-agency" onClick={() => { setEditToken(null); setLinkPick(''); setNewLinkName(''); setNewLinkGroups([]); setNewLinkProducts([]); setNewLinkPlatforms([]); setNewLinkKol(''); setShowCreate(true); }}>
+                        <button type="button" className="alp-add-agency" onClick={() => { setEditToken(null); setLinkPick(''); setNewLinkName(''); setNewLinkGroups([]); setNewLinkProducts([]); setNewLinkPlatforms([]); setNewLinkGroupPlats({}); setNewLinkKol(''); setShowCreate(true); }}>
                             <Icon name="plus" size={16} /> เพิ่มเอเจนซี่
                         </button>
                     )}
@@ -1378,7 +1448,7 @@ export default function ProjectDetail() {
                             <div className="alp-create-row">
                                 <input value={newLinkName} onChange={e => setNewLinkName(e.target.value)}
                                     placeholder={linkPick === '__NEW__' ? 'ชื่อบัญชีเอเจนซี่ (ใช้เข้าสู่ระบบ เช่น Mesaran House)' : 'ชื่อเอเจนซี่ (เช่น Agency A)'}
-                                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); createLink(); } }} autoFocus />
+                                    onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); if (editToken) saveLinkEdit(); else createLink(); } }} autoFocus />
                             </div>
                         )}
                         {linkPick === '__FREE__' && !editToken && (
@@ -1386,26 +1456,57 @@ export default function ProjectDetail() {
                         )}
                         {linkGroups.length > 0 && (
                             <div className="alp-groups">
-                                <span className="alp-sc-lbl">กลุ่มที่รับผิดชอบ * <span className="alp-hint">ติ๊กกลุ่มแล้ว Platform/สินค้า/จำนวน KOL จะตามมาเอง · เลือกได้มากกว่า 1 กลุ่ม</span></span>
+                                <span className="alp-sc-lbl">กลุ่มที่รับผิดชอบ * <span className="alp-hint">ติ๊กกลุ่มแล้ว Platform/สินค้า/จำนวน KOL จะตามมาเอง · เลือกได้มากกว่า 1 กลุ่ม · กลุ่มที่มีหลาย Platform กดเลือก Platform เฉพาะกลุ่มได้</span></span>
                                 {needGroup && <div className="alp-need-group">⚠ ต้องเลือกอย่างน้อย 1 กลุ่ม ไม่งั้นเอเจนซี่จะเห็นงานของทุกกลุ่มในแคมเปญนี้</div>}
                                 <div className="alp-group-list">
-                                    {linkGroups.map((g, gi) => (
-                                        <label key={g.key} className={"alp-group-pick" + (newLinkGroups.includes(g.key) ? " on" : "")}>
-                                            <input type="checkbox" checked={newLinkGroups.includes(g.key)} onChange={() => toggleNewGroup(g.key)} />
-                                            <span className="alp-group-no">กลุ่มที่ {gi + 1}</span>
-                                            {g.concept && <span className="alp-group-concept">{conceptOneLine(g.concept)}</span>}
-                                            <span className="alp-group-meta">
-                                                {groupPlatforms(g).join(" · ") || "ไม่ระบุ Platform"}
-                                                {g.kol_count > 0 ? " · " + g.kol_count + " KOL" : ""}
-                                            </span>
-                                        </label>
-                                    ))}
+                                    {linkGroups.map((g, gi) => {
+                                        const on = newLinkGroups.includes(g.key);
+                                        const own = groupPlatforms(g);
+                                        // Platform ต่อกลุ่ม (30 พ.ย. 2026) — เฉพาะกลุ่มที่ติ๊กแล้วและมีมากกว่า 1 Platform
+                                        const eff = on ? linkPlatformsForGroup({ platforms: newLinkPlatforms, group_platforms: newLinkGroupPlats }, g) : [];
+                                        const custom = on && hasCustomGroupPlatforms({ group_platforms: newLinkGroupPlats }, g);
+                                        return (
+                                            <div key={g.key} className={"alp-group-item" + (on ? " on" : "")}>
+                                                <label className={"alp-group-pick" + (on ? " on" : "")}>
+                                                    <input type="checkbox" checked={on} onChange={() => toggleNewGroup(g.key)} />
+                                                    <span className="alp-group-no">กลุ่มที่ {gi + 1}</span>
+                                                    {g.concept && <span className="alp-group-concept">{conceptOneLine(g.concept)}</span>}
+                                                    <span className="alp-group-meta">
+                                                        {own.join(" · ") || "ไม่ระบุ Platform"}
+                                                        {g.kol_count > 0 ? " · " + g.kol_count + " KOL" : ""}
+                                                    </span>
+                                                </label>
+                                                {on && own.length > 1 && (
+                                                    <div className="alp-group-plats" role="group" aria-label={`Platform ที่รับผิดชอบในกลุ่มที่ ${gi + 1}`}>
+                                                        <span className="alp-gp-lbl">Platform กลุ่มนี้:</span>
+                                                        {own.map(p => {
+                                                            const pOn = eff.includes(p);
+                                                            const last = pOn && eff.length === 1;
+                                                            return (
+                                                                <button type="button" key={p} className={"alp-gp-btn" + (pOn ? " on" : "")} aria-pressed={pOn}
+                                                                    disabled={last} onClick={() => toggleGroupPlatform(g, p)}
+                                                                    title={last ? 'ต้องมีอย่างน้อย 1 Platform — ไม่รับกลุ่มนี้ให้เอาติ๊กกลุ่มออก' : (pOn ? `เอา ${p} ออกจากกลุ่มที่ ${gi + 1}` : `ให้เอเจนซี่นี้ทำ ${p} ในกลุ่มที่ ${gi + 1} ด้วย`)}>
+                                                                    {pOn ? '✓ ' : '+ '}{p}
+                                                                </button>
+                                                            );
+                                                        })}
+                                                        {custom
+                                                            ? <>
+                                                                <span className="alp-gp-tag">เฉพาะกลุ่มนี้</span>
+                                                                <button type="button" className="alp-gp-reset" onClick={() => resetGroupPlatforms(g)} title="กลับไปใช้ Platform ตามข้อ 1">↺ ตามข้อ 1</button>
+                                                              </>
+                                                            : <span className="alp-gp-hint">ตามข้อ 1</span>}
+                                                    </div>
+                                                )}
+                                            </div>
+                                        );
+                                    })}
                                 </div>
                             </div>
                         )}
                         <div className="alp-create-scope">
                             <div className="alp-sc-col">
-                                <span className="alp-sc-lbl">1. Platform ที่รับผิดชอบ</span>
+                                <span className="alp-sc-lbl">1. Platform ที่รับผิดชอบ {linkGroups.length > 0 && <span className="alp-hint">(ทุกกลุ่ม · กลุ่มไหนต่างกด Platform ที่กลุ่มนั้นได้)</span>}</span>
                                 {newLinkPlatforms.length > 0 && (
                                     <div className="alp-chips">
                                         {newLinkPlatforms.map(p => <span className="chip-item" key={p}>{p}<button type="button" onClick={() => toggleNewPlatform(p)}>×</button></span>)}
@@ -1415,8 +1516,7 @@ export default function ProjectDetail() {
                                     onChange={e => {
                                         if (e.target.value === '__ALL__') {
                                             const allSel = projectPlatforms.every(p => newLinkPlatforms.includes(p));
-                                            if (allSel) { setNewLinkPlatforms([]); setNewLinkProducts([]); }
-                                            else setNewLinkPlatforms([...projectPlatforms]);
+                                            applyLinkScope(newLinkGroups, allSel ? [] : [...projectPlatforms], newLinkGroupPlats);
                                         } else if (e.target.value) toggleNewPlatform(e.target.value);
                                         e.target.value = '';
                                     }}>

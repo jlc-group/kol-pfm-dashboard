@@ -140,6 +140,17 @@ function scopedPlatformBudgets(project, link) {
 }
 // หมายเหตุ: เส้นทางนี้ "สาธารณะ" (ไม่ต้องล็อกอิน) — ให้ Agency เข้าผ่านลิงก์ token
 
+// Platform ต่อกลุ่ม (30 พ.ย. 2026): ลิงก์ที่เลือกกลุ่มไว้ ส่ง / ย้ายคนได้เฉพาะ Platform ที่ลิงก์รับผิดชอบในกลุ่มนั้น
+// link.group_platforms = ค่าที่ resolveToken คิดให้แล้วทีละกลุ่ม · กลุ่มที่ไม่อยู่ในนั้น / ลิงก์รวมเดิม = ไม่ตรวจ (เหมือนเดิม)
+function platformOutOfScope(link, groupKey, platform) {
+    if (!link.scoped || !platform || !groupKey) return null;
+    const map = link.group_platforms;
+    if (!map || !Object.prototype.hasOwnProperty.call(map, groupKey)) return null;
+    const allowed = Array.isArray(map[groupKey]) ? map[groupKey] : [];
+    if (allowed.includes(platform)) return null;
+    return 'กลุ่มนี้คุณรับผิดชอบเฉพาะ ' + (allowed.join(' / ') || '—') + ' — ใส่ ' + platform + ' ไม่ได้ (ติดต่อทีมถ้าต้องการเพิ่ม)';
+}
+
 // เฉพาะ submissions ที่เจ้านี้เห็นได้ (ลิงก์แยกต่อเจ้า = เห็นเฉพาะ agency_token ตัวเอง / ลิงก์รวมเดิม = เห็นทั้งหมด)
 function scopeSubs(subs, link) {
     return link.scoped ? subs.filter(s => s.agency_token === link.token) : subs;
@@ -240,7 +251,8 @@ router.get('/:token', async (req, res, next) => {
                 ad_groups: hideMoney ? withoutGroupBudgets(groups) : groups,
                 kol_target: project.kol_target || 0,
                 agency_name: link.name,        // ชื่อเจ้าของลิงก์ (ถ้าเป็นลิงก์แยกต่อเจ้า)
-                agency_scope: { products: link.products || [], platforms: link.platforms || [], kol_count: link.kol_count || 0 }, // ขอบเขตงานที่รับผิดชอบ
+                // ขอบเขตงานที่รับผิดชอบ · group_platforms = Platform ที่ใช้จริงของแต่ละกลุ่ม (30 พ.ย. 2026 · หน้าเอเจนซี่คิดทีละกลุ่มจากตัวนี้)
+                agency_scope: { products: link.products || [], platforms: link.platforms || [], group_platforms: link.group_platforms || {}, kol_count: link.kol_count || 0 },
                 product_briefs: scopedProductBriefs(project, link),   // บรีฟต่อสินค้า เฉพาะของเจ้านี้
                 platform_briefs: scopedPlatformBriefs(project, link), // บรีฟหลักต่อ Platform เฉพาะของเจ้านี้
                 platform_budgets: hideMoney ? {} : scopedPlatformBudgets(project, link), // งบต่อ Platform เฉพาะของเจ้านี้ (บัญชีเอเจนซี่ไม่เห็น)
@@ -261,6 +273,8 @@ router.post('/:token', async (req, res, next) => {
         const { account_name, followers, platform, product, agency, link_account, group_key, tier, content_type } = req.body;
         if (!account_name) return res.status(400).json({ status: 'error', message: 'กรุณาระบุชื่อ Account' });
         if (isMixedTier(tier)) return mixedTierError(res);   // "คละ Tier" เป็นค่าของกลุ่ม ไม่ใช่ Tier ของคน (data/tiers.js)
+        const outScope = platformOutOfScope(link, group_key, platform);
+        if (outScope) return res.status(400).json({ status: 'error', message: outScope });
         // จำนวนวัน Gencode เริ่มต้น = ตามที่ตั้งไว้ในกลุ่มสินค้านั้น (ถ้ามี)
         const grp = (project.ad_groups || []).find(g => g.key === group_key);
         // กลุ่มนี้กำหนดให้ 1 คนส่งหลายคลิป -> สร้างแถวให้ครบทุกคลิปเลย เอเจนซี่กรอกชื่อครั้งเดียว
@@ -326,6 +340,12 @@ router.put('/:token/submissions/:subId', async (req, res, next) => {
             const existing = await store.submissions.get(req.params.subId);
             if (!existing || existing.project_id !== project.id || existing.agency_token !== link.token) {
                 return res.status(403).json({ status: 'error', message: 'ไม่มีสิทธิ์แก้ไขรายการนี้' });
+            }
+            // ย้าย Platform ได้เฉพาะ Platform ที่ลิงก์รับผิดชอบในกลุ่มนี้ · ส่ง Platform เดิมกลับมา (ฟอร์มส่งทุกช่อง) = ไม่ตรวจ
+            const pf = req.body.platform;
+            if (pf !== undefined && pf !== existing.platform) {
+                const outScope = platformOutOfScope(link, existing.group_key, pf);
+                if (outScope) return res.status(400).json({ status: 'error', message: outScope });
             }
         }
         const {
@@ -416,6 +436,11 @@ router.post('/:token/batch', async (req, res, next) => {
         if (valid.length === 0) return res.status(400).json({ status: 'error', message: 'กรุณากรอกอย่างน้อย 1 รายชื่อ' });
         // ตรวจก่อนบันทึกคนแรก — มีคนไหนส่ง "คละ Tier" มา = ไม่บันทึกเลยสักคน (ไม่ให้ลงไปครึ่งชุด)
         if (valid.some(it => isMixedTier(it.tier))) return mixedTierError(res);
+        // Platform นอกขอบเขตของกลุ่ม — ไม่บันทึกเลยสักคน (แบบเดียวกับคละ Tier)
+        for (const it of valid) {
+            const outScope = platformOutOfScope(link, it.group_key, it.platform);
+            if (outScope) return res.status(400).json({ status: 'error', message: outScope });
+        }
 
         const added = [];
         for (const it of valid) {

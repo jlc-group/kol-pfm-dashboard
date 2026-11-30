@@ -2949,7 +2949,7 @@ input.link-bad:focus { border-color: var(--danger); box-shadow: 0 0 0 3px rgba(2
 
 /* เลือกกลุ่มที่เอเจนซี่รับผิดชอบ */
 .alp-groups { margin-bottom: 12px; }
-.alp-group-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 7px; }
+.alp-group-list { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; margin-top: 7px; }
 .alp-group-pick {
     display: flex; align-items: center; gap: 8px; cursor: pointer;
     border: 1.5px solid var(--border); border-radius: 12px; padding: 8px 14px; background: #fff;
@@ -2960,6 +2960,21 @@ input.link-bad:focus { border-color: var(--danger); box-shadow: 0 0 0 3px rgba(2
 .alp-group-concept { font-size: 12.5px; color: #45605a; }
 .alp-group-meta { font-size: 11.5px; color: #7d938d; }
 .alp-sv-chip.grp { background: #eef2ff; color: #4338ca; }
+/* Platform ต่อกลุ่ม (30 พ.ย. 2026) — กรอบอยู่ที่ .alp-group-item (ติ๊ก + ปุ่ม Platform ของกลุ่มอยู่กล่องเดียวกัน) */
+.alp-group-item { display: flex; flex-direction: column; border: 1.5px solid var(--border); border-radius: 12px; background: #fff; min-width: 0; max-width: 100%; }
+.alp-group-item.on { border-color: var(--mint); background: #f2fbf7; }
+.alp-group-item > .alp-group-pick { border: 0; background: transparent; border-radius: 12px; }
+.alp-group-plats { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 14px 9px 36px; }
+.alp-gp-lbl { font-size: 11px; font-weight: 700; color: #5f7a73; }
+.alp-gp-btn { font-size: 11.5px; font-weight: 700; padding: 3px 10px; border-radius: 999px; border: 1.5px dashed #b9cec7; background: #fff; color: #6b827c; cursor: pointer; }
+.alp-gp-btn:hover:not(:disabled) { border-color: var(--mint); color: var(--mint-dark); }
+.alp-gp-btn.on { border-style: solid; border-color: var(--mint); background: var(--mint); color: #fff; }
+.alp-gp-btn:disabled { cursor: not-allowed; opacity: .85; }
+.alp-gp-btn:focus-visible, .alp-gp-reset:focus-visible { outline: 2px solid var(--mint-dark); outline-offset: 2px; }
+.alp-gp-tag { font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: #fff4d6; color: #a15c00; }
+.alp-gp-reset { font-size: 11px; font-weight: 600; padding: 2px 8px; border: 0; border-radius: 6px; background: transparent; color: #5f7a73; cursor: pointer; text-decoration: underline; }
+.alp-gp-hint { font-size: 11px; color: #94a8a2; }
+.alp-sv-chip.plat.custom { background: #fff4d6; color: #a15c00; }
 
 .alp-need-group { font-size: 12px; color: #b45309; background: #fdf0e3; border-radius: 9px; padding: 7px 12px; margin-top: 7px; }
 .alp-create-btn:disabled { opacity: .5; cursor: not-allowed; }

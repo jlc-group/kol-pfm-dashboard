@@ -716,6 +716,70 @@ function linkGroupPlatforms(g) {
     return [...set];
 }
 
+// ===== Platform ต่อกลุ่มของลิงก์เอเจนซี่ (30 พ.ย. 2026) =====
+// link.platforms = ค่ากลางของทุกกลุ่ม · link.group_platforms = { [key กลุ่ม]: [Platform ทั้งชุดของกลุ่มนั้น] }
+// ตั้งไว้เฉพาะกลุ่มที่ต่างจากค่ากลาง เช่น 5 กลุ่มทำ TikTok แต่กลุ่ม 2 ทำ Facebook ด้วย = { g2: ['TikTok', 'Facebook'] }
+// เก็บ "ทั้งชุด" ไม่ใช่ส่วนที่เพิ่ม — ตั้งเฉพาะกลุ่มแล้วค่ากลางไม่มีผลกับกลุ่มนั้นอีก
+// ฝั่งหน้าเว็บมีสูตรเดียวกันที่ client/src/data/adGroups.js (linkPlatformsForGroup) แก้ต้องแก้คู่กัน
+
+/** map ที่สะอาด: object ธรรมดา · ค่าเป็นชุด Platform (สตริง ไม่ซ้ำ ไม่ว่าง) · กลุ่มที่ค่าว่างตัดทิ้ง */
+function cleanGroupPlatforms(raw) {
+    const out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    for (const [k, v] of Object.entries(raw)) {
+        if (!k || !Array.isArray(v)) continue;
+        const list = [...new Set(v.map(x => String(x == null ? '' : x).trim()).filter(Boolean))];
+        if (list.length) out[k] = list;
+    }
+    return out;
+}
+
+/** Platform ที่ลิงก์นี้รับผิดชอบในกลุ่ม g: ตั้งเฉพาะกลุ่ม → ค่ากลาง ∩ Platform ของกลุ่ม → ทุก Platform ของกลุ่ม
+ *  ตัดให้เหลือเฉพาะ Platform ที่กลุ่มมีจริงเสมอ (ทีมเอา Platform ออกจากกลุ่มทีหลัง ค่าที่ตั้งไว้ไม่ค้าง)
+ *  ค่ากลางไม่ตรงกับกลุ่มเลย (ค่ากลาง TikTok แต่กลุ่มมีแค่ Facebook) = ทุก Platform ของกลุ่ม — ทีมเลือกกลุ่มนี้ให้แล้ว
+ *  และหน้าเอเจนซี่เดิมก็โชว์ทุก Platform ในกรณีนี้ (ลิงก์ที่ใช้อยู่ไม่เปลี่ยน) */
+function linkPlatformsForGroup(link, g) {
+    if (!g) return [];
+    const own = linkGroupPlatforms(g);
+    const custom = cleanGroupPlatforms(link && link.group_platforms)[g.key] || [];
+    const mine = own.filter(p => custom.includes(p));
+    if (mine.length) return mine;
+    const def = (link && Array.isArray(link.platforms) ? link.platforms : []).filter(Boolean);
+    const viaDef = def.length ? own.filter(p => def.includes(p)) : [];
+    return viaDef.length ? viaDef : own;
+}
+
+/** ขอบเขต Platform ของลิงก์ที่เลือกกลุ่มไว้: { byGroup: {key: [...]}, all: ชุดรวมทุกกลุ่ม } — ใช้ตอน resolve token */
+function linkScopeByGroup(link, groups) {
+    const byGroup = {};
+    (groups || []).forEach(g => { if (g && g.key) byGroup[g.key] = linkPlatformsForGroup(link, g); });
+    return { byGroup, all: [...new Set(Object.values(byGroup).flat())] };
+}
+
+/** ตรวจ group_platforms ที่ทีมส่งมาตอนสร้าง / แก้ลิงก์
+ *  raw = ค่าที่ส่งมา (undefined = ไม่แตะ · null = ล้าง) · pickedKeys = กลุ่มที่ลิงก์เลือก · allGroups = ad_groups ของแคมเปญ (ใช้บอกเลขกลุ่ม)
+ *  กลุ่มที่ไม่ได้เลือกแล้วตัดทิ้งเงียบ ๆ · Platform ที่กลุ่มไม่มี = error (หน้าเว็บไม่ส่งแบบนี้ — กันข้อมูลผิดเข้าฐาน) */
+function checkLinkGroupPlatforms(raw, pickedKeys, allGroups) {
+    if (raw === undefined) return { value: undefined };
+    if (raw === null) return { value: {} };
+    if (typeof raw !== 'object' || Array.isArray(raw)) return { error: 'รูปแบบ Platform ต่อกลุ่มไม่ถูกต้อง' };
+    const picked = new Set((pickedKeys || []).filter(Boolean));
+    const out = {};
+    for (const [k, v] of Object.entries(raw)) {
+        if (!picked.has(k)) continue;
+        if (v == null) continue;
+        if (!Array.isArray(v)) return { error: 'รูปแบบ Platform ต่อกลุ่มไม่ถูกต้อง' };
+        const gi = (allGroups || []).findIndex(g => g && g.key === k);
+        if (gi < 0) continue;
+        const own = linkGroupPlatforms(allGroups[gi]);
+        const list = [...new Set(v.map(x => String(x == null ? '' : x).trim()).filter(Boolean))];
+        const bad = list.filter(p => !own.includes(p));
+        if (bad.length) return { error: `กลุ่มที่ ${gi + 1} ไม่มี ${bad.join(', ')} — เลือกได้: ${own.join(', ') || 'ไม่มี Platform'}` };
+        if (list.length) out[k] = own.filter(p => list.includes(p));
+    }
+    return { value: out };
+}
+
 // Content Type/Photo-VDO/Format ของกลุ่ม — โครงใหม่เก็บแยกต่อ Platform ใน allocations
 // Content ที่ 1 คนต้องทำ — ตั้งแยกต่อ Platform ได้ (TikTok 2 คลิป / Facebook 1 ก็ได้)
 // ห้ามใช้ grp.clips ตรง ๆ เพราะนั่นคือค่าของ Platform แรกเท่านั้น
@@ -1462,7 +1526,7 @@ module.exports = {
     HIRE_PAYABLE, HIRE_DIRECT_STATUS, newHireRow, payableWithoutFee, isDateStr, clipText, HIRE_SCOPE_MAX, hireScope,
     PERSON_FIELDS, personPatch,
     resolveInside, sameInstant, mergeHireItems, mergeBriefFiles, cleanFee, cleanHeadcount, safeId, safeSlug,
-    linkGroupPlatforms, resolveGroupClips, resolveGroupTarget, productCodesIn, carryProductTargets, carryProductBudgets, carryProductConcepts, carryProductKols,
+    linkGroupPlatforms, cleanGroupPlatforms, linkPlatformsForGroup, linkScopeByGroup, checkLinkGroupPlatforms, resolveGroupClips, resolveGroupTarget, productCodesIn, carryProductTargets, carryProductBudgets, carryProductConcepts, carryProductKols,
     carryProductBundles, blockBundles, blockSingles, blockRows, rowKeyOf, hasRowModel, staleRowBlocks, clipRowTargets,
     groupNoGencode, postNoGencode, carryNoGencode, carryCart, gencodeDays, gencodeDayLeft, gencodeExpireDate,
     resolveGroupProducts, resolveGroupCtype, resolveGroupMedia, resolveGroupCampaign, resolveGroupCart, effectiveCart,

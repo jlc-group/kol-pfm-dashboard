@@ -963,18 +963,63 @@ export function packProductTargets(b0) {
     return { ...rest, row_targets: rt, product_targets: pt, target: [...new Set(Object.values(rt).flat())] };
 }
 
+// ===== Platform ต่อกลุ่มของลิงก์เอเจนซี่ (30 พ.ย. 2026) =====
+// link = { platforms: ค่ากลางของทุกกลุ่ม, group_platforms: { [key]: [Platform ทั้งชุดของกลุ่มนั้น] } (ตั้งเฉพาะกลุ่มที่ต่าง) }
+// สูตรเดียวกับ server/src/store/logic.js linkPlatformsForGroup — แก้ต้องแก้คู่กัน
+// ตั้งเฉพาะกลุ่ม → ค่ากลาง ∩ Platform ของกลุ่ม → (ค่ากลางว่าง / ไม่ตรงกับกลุ่มเลย) ทุก Platform ของกลุ่ม
+function customGroupPlatforms(link, g) {
+    const map = link && link.group_platforms;
+    const list = map && typeof map === 'object' && !Array.isArray(map) && Array.isArray(map[g.key]) ? map[g.key] : [];
+    return groupPlatforms(g).filter(p => list.includes(p));
+}
+export function linkPlatformsForGroup(link, g) {
+    if (!g) return [];
+    const own = groupPlatforms(g);
+    const mine = customGroupPlatforms(link, g);
+    if (mine.length) return mine;
+    const def = (link && Array.isArray(link.platforms) ? link.platforms : []).filter(Boolean);
+    const viaDef = def.length ? own.filter(p => def.includes(p)) : [];
+    return viaDef.length ? viaDef : own;
+}
+// กลุ่มนี้ตั้ง Platform เฉพาะกลุ่มไว้ไหม (ป้าย "เฉพาะกลุ่มนี้" ในฟอร์ม / แถวลิงก์)
+export function hasCustomGroupPlatforms(link, g) {
+    return !!g && customGroupPlatforms(link, g).length > 0;
+}
+// หน้าเอเจนซี่: server คิดให้แล้วทีละกลุ่ม (agency_scope.group_platforms มีคีย์ของทุกกลุ่มที่ลิงก์เลือก) = ใช้ตามนั้น
+// server รุ่นเก่าที่ยังไม่รีสตาร์ต (ไม่มี map / ไม่มีคีย์กลุ่มนี้) = สูตรเดิม (ชุดรวม ∩ Platform ของกลุ่ม · ว่าง = ทั้งกลุ่ม)
+export function agencyGroupPlatforms(scope, g) {
+    if (!g) return [];
+    const own = groupPlatforms(g);
+    const map = scope && scope.group_platforms;
+    if (map && typeof map === 'object' && Object.prototype.hasOwnProperty.call(map, g.key) && Array.isArray(map[g.key])) {
+        const mine = own.filter(p => map[g.key].includes(p));
+        if (mine.length) return mine;
+    }
+    const sp = ((scope && scope.platforms) || []).filter(Boolean);
+    const viaScope = sp.length ? own.filter(p => sp.includes(p)) : [];
+    return viaScope.length ? viaScope : own;
+}
+
 // จำนวน KOL ในขอบเขตที่ระบุ — ใช้ตอนตั้งลิงก์เอเจนซี่ (เจ้าที่รับแค่ TikTok ต้องได้จำนวนของ TikTok)
 // groupKeys ว่าง = ทุกกลุ่ม · platforms ว่าง = ทุก Platform
-export function kolInScope(groups, groupKeys, platforms) {
+// groupPlats = Platform ต่อกลุ่ม { key: [...] } (30 พ.ย. 2026) — กลุ่มที่ตั้งไว้ใช้ชุดของกลุ่มแทนค่ากลาง
+// ค่ากลางไม่ตรงกับกลุ่มเลย = นับทั้งกลุ่ม (ตาม linkPlatformsForGroup)
+export function kolInScope(groups, groupKeys, platforms, groupPlats) {
     const gk = (groupKeys || []).filter(Boolean);
     const pf = (platforms || []).filter(Boolean);
+    const pfOf = g => {
+        const mine = customGroupPlatforms({ group_platforms: groupPlats }, g);
+        if (mine.length) return mine;
+        return pf.length && groupPlatforms(g).some(p => pf.includes(p)) ? pf : [];
+    };
     return (groups || [])
         .filter(g => !gk.length || gk.includes(g.key))
         .reduce((n, g) => {
-            const rows = (g.allocations || []).filter(a => !pf.length || pf.includes(a.platform));
+            const pfG = pfOf(g);
+            const rows = (g.allocations || []).filter(a => !pfG.length || pfG.includes(a.platform));
             if (rows.length) return n + rows.reduce((s, a) => s + (Number(a.kols) || 0), 0);
             // ไม่มี allocations ให้แยก -> ใช้ยอดทั้งกลุ่ม ถ้ากลุ่มนั้นอยู่ในขอบเขต Platform
-            const inScope = !pf.length || groupPlatforms(g).some(p => pf.includes(p));
+            const inScope = !pfG.length || groupPlatforms(g).some(p => pfG.includes(p));
             return n + (inScope ? (Number(g.kol_count) || 0) : 0);
         }, 0);
 }

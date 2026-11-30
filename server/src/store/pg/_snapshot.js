@@ -36,6 +36,9 @@ function linkOut(l, messages, reports) {
         kol_count: l.kol_count || 0,
         created_at: l.created_at
     };
+    // Platform ต่อกลุ่ม (30 พ.ย. 2026) — ใส่เฉพาะลิงก์ที่ตั้งไว้ (ลิงก์เดิมรูปร่างเหมือนเดิม) · ฐานที่ยังไม่มีคอลัมน์ = ไม่มีคีย์นี้
+    if (l.group_platforms && typeof l.group_platforms === 'object' && !Array.isArray(l.group_platforms)
+        && Object.keys(l.group_platforms).length) out.group_platforms = l.group_platforms;
     if (l.team_read_at) out.team_read_at = l.team_read_at;
     if (l.agency_read_at) out.agency_read_at = l.agency_read_at;
     if (l.updated_at) out.updated_at = l.updated_at;

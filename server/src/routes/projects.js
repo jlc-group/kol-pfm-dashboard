@@ -17,7 +17,7 @@ const {
     HIRE_BOOKED, BOOK_PENDING, BOOK_FEE, HIRE_JOB_CLOSED, hireBookings, newHireRow, payableWithoutFee, hireScope,
     PERSON_FIELDS, personPatch, releaseToRequest, bookingConfirm, bookingFeeDecision, bookingUnavailable, carryProductTargets, carryProductBudgets, carryProductConcepts,
     carryProductKols, carryProductBundles, carryNoGencode, carryCart, staleRowBlocks, normCampaignType, todayTH,
-    linkGroupPlatforms, CART_PLATFORMS
+    linkGroupPlatforms, checkLinkGroupPlatforms, CART_PLATFORMS
 } = require('../store/logic');
 const { soloInput, buildSoloGroup, soloPersons, soloAccountsText, soloName, soloDeleteBlock } = require('../store/soloKol');
 const { isMixedTier, mixedTierError } = require('../data/tiers');
@@ -1392,6 +1392,17 @@ async function requireGroups(projectId, groups) {
     return null;
 }
 
+// Platform ต่อกลุ่มของลิงก์ (30 พ.ย. 2026) — ตรวจกับกลุ่มที่ลิงก์เลือก (กลุ่มที่ไม่ได้เลือกตัดทิ้ง · Platform ที่กลุ่มไม่มี = 400)
+// คืน { value } (undefined = ไม่ได้ส่งมา ไม่แตะของเดิม) หรือ { error }
+async function checkGroupPlatforms(projectId, raw, groupKeys) {
+    if (raw === undefined) return { value: undefined };
+    const proj = await store.projects.findByIdFull(projectId);
+    return checkLinkGroupPlatforms(raw, groupKeys, (proj && proj.ad_groups) || []);
+}
+// ฐานยังไม่ได้เพิ่มคอลัมน์ group_platforms (ยังไม่ setup-db) แต่มีคนตั้ง Platform ต่อกลุ่ม
+const groupPlatformsNotReady = (err, res) => err && err.code === 'GROUP_PLATFORMS_COLUMN_MISSING'
+    ? (res.status(409).json({ status: 'error', code: err.code, message: err.message }), true) : false;
+
 // POST /api/projects/:id/agency-links — สร้างลิงก์ให้เอเจนซี่เจ้าใหม่
 // body: agency_user_id = ผูกกับบัญชีเอเจนซี่ที่มีอยู่ · new_agency_username = สร้างบัญชีใหม่ (admin เท่านั้น)
 router.post('/:id/agency-links', async (req, res, next) => {
@@ -1403,6 +1414,8 @@ router.post('/:id/agency-links', async (req, res, next) => {
         const { name, products, platforms, kol_count, groups, agency_user_id, new_agency_username } = req.body;
         const gErr = await requireGroups(req.params.id, groups);
         if (gErr) return res.status(400).json({ status: 'error', message: gErr });
+        const gp = await checkGroupPlatforms(req.params.id, req.body.group_platforms, Array.isArray(groups) ? groups : []);
+        if (gp.error) return res.status(400).json({ status: 'error', message: gp.error });
 
         // --- ตรวจให้ครบก่อนสร้างลิงก์ ไม่งั้นพลาดตรงบัญชีแล้วจะเหลือลิงก์ค้างที่ไม่มีใครเข้าได้ ---
         let account = null;                       // บัญชีเดิมที่จะผูกลิงก์ให้
@@ -1425,7 +1438,7 @@ router.post('/:id/agency-links', async (req, res, next) => {
         }
 
         const linkName = newName || (account && account.username) || name;
-        const link = await store.projects.addAgencyLink(req.params.id, linkName, crypto.randomBytes(9).toString('hex'), { products, platforms, kol_count, groups });
+        const link = await store.projects.addAgencyLink(req.params.id, linkName, crypto.randomBytes(9).toString('hex'), { products, platforms, kol_count, groups, group_platforms: gp.value });
         if (!link) return res.status(404).json({ status: 'error', message: 'ไม่พบ Project' });
 
         // --- ผูกลิงก์เข้าบัญชี เพื่อไม่ต้องไปติ๊กเองที่หน้าผู้ใช้งาน ---
@@ -1448,6 +1461,7 @@ router.post('/:id/agency-links', async (req, res, next) => {
         res.status(201).json({ status: 'success', data: { ...link, agency_account, temp_password } });
     } catch (err) {
         if (err.code === '23505') return res.status(409).json({ status: 'error', message: err.message });
+        if (groupPlatformsNotReady(err, res)) return;
         next(err);
     }
 });
@@ -1462,26 +1476,45 @@ router.put('/:id/agency-links/:token', async (req, res, next) => {
             const gErr = await requireGroups(req.params.id, groups);
             if (gErr) return res.status(400).json({ status: 'error', message: gErr });
         }
+        // Platform ต่อกลุ่ม — ตรวจก่อนเปลี่ยนบัญชีที่ผูก (พลาดตรงนี้ต้องไม่มีอะไรเปลี่ยนไปครึ่งทาง)
+        let gp = { value: undefined };
+        if (req.body.group_platforms !== undefined) {
+            let keys = Array.isArray(groups) ? groups : null;
+            if (!keys) {
+                const cur = (await store.projects.listAgencyLinks(req.params.id)).find(l => l.token === req.params.token);
+                if (!cur) return res.status(404).json({ status: 'error', message: 'ไม่พบลิงก์นี้' });
+                keys = cur.groups || [];
+            }
+            gp = await checkGroupPlatforms(req.params.id, req.body.group_platforms, keys);
+            if (gp.error) return res.status(400).json({ status: 'error', message: gp.error });
+        }
 
-        // เปลี่ยนบัญชีที่ผูก: ถอนของเดิมออกก่อนแล้วค่อยผูกใหม่ ไม่งั้นเจ้าเก่ายังเข้าได้อยู่
+        // บัญชีที่จะผูก: ตรวจก่อน แต่เปลี่ยนจริงหลังบันทึกลิงก์สำเร็จ (30 พ.ย. 2026 ผลรีวิว)
+        // เดิมผูกก่อนแล้วค่อยบันทึก — บันทึกพลาด (409 / 404) = บัญชีเปลี่ยนไปแล้วทั้งที่ผู้ใช้เห็นว่าไม่สำเร็จ
+        let bindTo;   // undefined = ไม่แตะ · null = ถอดบัญชีออก · id = ผูกบัญชีนี้
         if (agency_user_id !== undefined) {
             if (agency_user_id) {
                 const acc = await store.users.findById(agency_user_id);
                 if (!acc || acc.role !== 'agency') {
                     return res.status(404).json({ status: 'error', message: 'ไม่พบบัญชีเอเจนซี่ที่เลือก' });
                 }
-                await store.users.unbindAgencyToken(req.params.token);
-                await store.users.bindAgencyToken(acc.id, req.params.token);
-            } else {
-                await store.users.unbindAgencyToken(req.params.token);
-            }
+                bindTo = acc.id;
+            } else bindTo = null;
         }
 
-        const link = await store.projects.updateAgencyLink(req.params.id, req.params.token, { name, products, platforms, kol_count, groups });
+        const link = await store.projects.updateAgencyLink(req.params.id, req.params.token, { name, products, platforms, kol_count, groups, group_platforms: gp.value });
         if (!link) return res.status(404).json({ status: 'error', message: 'ไม่พบลิงก์นี้' });
+        // เปลี่ยนบัญชีที่ผูก: ถอนของเดิมออกก่อนแล้วค่อยผูกใหม่ ไม่งั้นเจ้าเก่ายังเข้าได้อยู่
+        if (bindTo !== undefined) {
+            await store.users.unbindAgencyToken(req.params.token);
+            if (bindTo) await store.users.bindAgencyToken(bindTo, req.params.token);
+        }
         await record(req, req.params.id, 'agency_link', 'แก้ไขลิงก์เอเจนซี่: ' + link.name);
         res.json({ status: 'success', data: link });
-    } catch (err) { next(err); }
+    } catch (err) {
+        if (groupPlatformsNotReady(err, res)) return;
+        next(err);
+    }
 });
 
 // DELETE /api/projects/:id/agency-links/:token — ลบลิงก์เอเจนซี่

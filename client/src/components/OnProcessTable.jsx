@@ -495,8 +495,11 @@ export default function OnProcessTable({ subs = [], groups = [], showAds = false
     // สินค้าที่มีจริงในลิสต์ (1 แถว = 1 คลิป จึงกรองตามสินค้าของคลิปนั้นตรง ๆ)
     const knownCodes = knownProductCodes(groups, confirmed);
     // Content Type ของแพลตฟอร์มที่เลือกอยู่ (เช่น Facebook: Awareness / Engagement)
-    const ctypesOfPlat = p => [...new Set(groups.flatMap(g => contentTypesOf(g, p)))];
-    const quotaFor = (p, ct) => groups.reduce((n, g) => n + quotaOf(g, p, ct), 0);
+    // หน้าเอเจนซี่ (มี conceptScope): นับเฉพาะกลุ่มที่ลิงก์รับ Platform นั้น (Platform ต่อกลุ่ม 30 พ.ย. 2026)
+    // เช่น ทำ Facebook แค่กลุ่ม 2 = เป้า Facebook ต้องเป็นของกลุ่ม 2 ไม่ใช่รวมทุกกลุ่ม · หน้าทีมไม่ส่ง = ทุกกลุ่มเหมือนเดิม
+    const groupsFor = p => (conceptScope ? groups.filter(g => (conceptScope(g).platforms || []).includes(p)) : groups);
+    const ctypesOfPlat = p => [...new Set(groupsFor(p).flatMap(g => contentTypesOf(g, p)))];
+    const quotaFor = (p, ct) => groupsFor(p).reduce((n, g) => n + quotaOf(g, p, ct), 0);
     const subCtypes = platFilter === 'all' ? [] : ctypesOfPlat(platFilter);
     // ชื่อคลิปที่มีจริงในลิสต์ (กลุ่มที่ 1 คนส่ง 2 คลิปจะมีมากกว่า 1 ชื่อ)
     const clipNames = [...new Set(confirmed.map(s => s.clip_name).filter(Boolean))];
@@ -684,8 +687,13 @@ export default function OnProcessTable({ subs = [], groups = [], showAds = false
         const visibleGroups = groups.filter(g => view.some(s => s.group_key === g.key));
         // จำนวน KOL ต่อสินค้า: นับจากรายชื่อทั้งหมดที่ส่งมา (ไม่ใช่เฉพาะที่คัดเลือก/ตามตัวกรอง) เทียบกับโควตาของแต่ละสินค้า
         // Platform = ที่กรองอยู่ หรือขอบเขตของผู้ดู (หน้าเอเจนซี่) · ไม่ได้กรอง = ทุก Platform ของกลุ่ม
-        const kolNeedsOf = g => productKolProgress(g, subs,
-            platFilter !== 'all' ? [platFilter] : (conceptScope ? (conceptScope(g).platforms || []) : []));
+        // หน้าเอเจนซี่: กรอง Platform = เฉพาะที่กลุ่มนี้รับ (ไม่รับ = ไม่มีความต้องการ ไม่ใช่ "ทุก Platform")
+        const kolNeedsOf = g => {
+            if (!conceptScope) return productKolProgress(g, subs, platFilter !== 'all' ? [platFilter] : []);
+            const mine = conceptScope(g).platforms || [];
+            const pl = platFilter !== 'all' ? mine.filter(p => p === platFilter) : mine;
+            return pl.length ? productKolProgress(g, subs, pl) : [];
+        };
         return (
             <div>
                 {stageBar}

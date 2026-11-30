@@ -26,7 +26,15 @@ const {
 const {
     loadSnapshot, loadAgencyLinks, messageOut, reportOut, linkOut
 } = require('./_snapshot');
-const { now, clone, inScope, scopeProjects, linkGroupPlatforms, hireRowFee, sameInstant, normCampaignType, updateLatest } = require('../logic');
+const { now, clone, inScope, scopeProjects, cleanGroupPlatforms, linkScopeByGroup, hireRowFee, sameInstant, normCampaignType, updateLatest } = require('../logic');
+
+// ฐานที่ยังไม่ได้รัน setup-db (ไม่มีคอลัมน์ agency_links.group_platforms) แต่มีคนตั้ง Platform ต่อกลุ่ม
+// = โยน error นี้ให้ route ตอบ 409 (ไม่ทิ้งค่าเงียบ ๆ แล้วบอกว่าบันทึกแล้ว) · ตั้งค่าว่าง = ใช้ได้ตามปกติ
+function groupPlatformsColumnMissing() {
+    const e = new Error('ระบบยังไม่พร้อมเก็บ Platform แยกต่อกลุ่ม (รอเพิ่มช่องในฐานข้อมูล) — ติดต่อผู้ดูแลระบบ');
+    e.code = 'GROUP_PLATFORMS_COLUMN_MISSING';
+    return e;
+}
 const { soloSummary, soloClipLive, soloClipEmpty, withSoloBudgets } = require('../soloKol');
 const { normalizeAssign } = require('../../data/reviewers');
 const { displayName } = require('../../data/userNames');   // ชื่อคนบันทึก = ชื่อที่แสดงก่อน (เจ้าของบัญชีตั้งเองได้ 28 ต.ค. 2026)
@@ -610,11 +618,15 @@ const projects = {
                 name: (name && String(name).trim()) || `เอเจนซี่ ${cnt.rows[0].c + 1}`,
                 groups: Array.isArray(opts.groups) ? opts.groups.filter(Boolean) : [],   // กลุ่มที่รับผิดชอบ (ว่าง = ใช้ Platform/สินค้ากรองแทน)
                 products: Array.isArray(opts.products) ? opts.products : [],   // สินค้าที่รับผิดชอบ
-                platforms: Array.isArray(opts.platforms) ? opts.platforms : [], // Platform ที่รับผิดชอบ
+                platforms: Array.isArray(opts.platforms) ? opts.platforms : [], // Platform ที่รับผิดชอบ (ค่ากลางของทุกกลุ่ม)
                 kol_count: Number(opts.kol_count) || 0,                         // จำนวน KOL ที่ต้องส่ง
                 created_at: now()
             };
-            await insertRow('agency_links', {
+            // Platform ต่อกลุ่ม (route ตรวจ/ตัดให้แล้ว) — เก็บเฉพาะกลุ่มที่ลิงก์เลือก
+            const gp = cleanGroupPlatforms(opts.group_platforms);
+            Object.keys(gp).forEach(k => { if (!link.groups.includes(k)) delete gp[k]; });
+            // ใส่คอลัมน์เดิมก่อน แล้วค่อยเขียน group_platforms เมื่อฐานมีคอลัมน์แล้ว (ฐานที่ยังไม่ setup-db ยังสร้างลิงก์ปกติได้)
+            const row = await insertRow('agency_links', {
                 project_id: n,
                 token: link.token,
                 name: link.name,
@@ -624,6 +636,11 @@ const projects = {
                 kol_count: link.kol_count,
                 created_at: link.created_at
             }, c);
+            if (Object.keys(gp).length) {
+                if (!row || !('group_platforms' in row)) throw groupPlatformsColumnMissing();   // rollback ทั้งลิงก์
+                await updateRow('agency_links', row.id, { group_platforms: asJson(gp, {}) }, c);
+                link.group_platforms = gp;
+            }
             return clone(link);
         });
     },
@@ -834,6 +851,16 @@ const projects = {
             if (Array.isArray(fields.groups)) data.groups = asJson(fields.groups.filter(Boolean), []);
             if (Array.isArray(fields.products)) data.products = asJson(fields.products.filter(Boolean), []);
             if (Array.isArray(fields.platforms)) data.platforms = asJson(fields.platforms.filter(Boolean), []);
+            // Platform ต่อกลุ่ม: ส่งมา = แทนทั้งชุด ({} = ล้าง) · ไม่ส่งแต่เปลี่ยนกลุ่ม = ตัดกลุ่มที่ไม่ได้เลือกแล้วออก
+            const groupsNow = Array.isArray(fields.groups) ? fields.groups.filter(Boolean) : (link.groups || []);
+            if ('group_platforms' in link) {
+                const base = fields.group_platforms !== undefined ? fields.group_platforms : link.group_platforms;
+                const gp = cleanGroupPlatforms(base);
+                Object.keys(gp).forEach(k => { if (!groupsNow.includes(k)) delete gp[k]; });
+                if (fields.group_platforms !== undefined || Array.isArray(fields.groups)) data.group_platforms = asJson(gp, {});
+            } else if (Object.keys(cleanGroupPlatforms(fields.group_platforms)).length) {
+                throw groupPlatformsColumnMissing();
+            }
             if (fields.kol_count !== undefined) data.kol_count = Number(fields.kol_count) || 0;
             data.updated_at = now();
             return await updateRow('agency_links', link.id, data, c);
@@ -863,7 +890,9 @@ const projects = {
                     const picked = (link.groups || []).filter(Boolean);
                     // เลือกกลุ่มไว้แล้ว = ขอบเขตยึดตามกลุ่ม ถ้าไม่ได้ระบุ Platform/สินค้าเองก็เติมจากกลุ่มให้
                     const gs = picked.length ? (p.ad_groups || []).filter(g => picked.includes(g.key)) : [];
-                    const gPlats = [...new Set(gs.flatMap(g => linkGroupPlatforms(g)))];
+                    // Platform คิดทีละกลุ่ม (30 พ.ย. 2026): ตั้งเฉพาะกลุ่ม → ค่ากลาง ∩ กลุ่ม → ทุก Platform ของกลุ่ม
+                    // platforms = ชุดรวมของทุกกลุ่ม (ป้ายหัวหน้า / ตัวกรอง) · group_platforms = ค่าที่ใช้จริงของแต่ละกลุ่ม (หน้าเอเจนซี่ใช้ตัวนี้)
+                    const scope = linkScopeByGroup(link, gs);
                     const gProds = [...new Set(gs.flatMap(g => g.products || []))];
                     return {
                         project: clone(p),
@@ -871,7 +900,8 @@ const projects = {
                             token: link.token, name: link.name,
                             groups: picked,
                             products: (link.products && link.products.length) ? link.products : gProds,
-                            platforms: (link.platforms && link.platforms.length) ? link.platforms : gPlats,
+                            platforms: gs.length ? scope.all : (link.platforms || []),
+                            group_platforms: scope.byGroup,
                             kol_count: link.kol_count || 0,
                             reports: clone(link.reports || []), scoped: true
                         }

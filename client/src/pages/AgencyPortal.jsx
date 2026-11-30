@@ -12,7 +12,7 @@ import ProductChips, { ProductSummary } from '../components/ProductChips.jsx';
 import GroupNeedHead, { groupClipNeed } from '../components/GroupNeedHead.jsx';
 import { productLabel } from '../data/products.js';
 import {
-    groupPlatforms, allocsInScope, contentTypesOf, mediaFor, cartFor, cartOverride,
+    groupPlatforms, agencyGroupPlatforms, allocsInScope, contentTypesOf, mediaFor, cartFor, cartOverride,
     tiersOf, productsFor, quotaOf, contentCells, cellKeyOf, cellKey, productKolProgress, conceptOneLine
 } from '../data/adGroups.js';
 import CartTag from '../components/CartTag.jsx';
@@ -48,7 +48,8 @@ const emptyEntry = () => ({ account_name: '', platform: '', tier: '', product: '
 // ใช้ native <select> (ไม่โดน overflow ของตารางบัง) + ชิปสินค้าที่เลือกไว้ (ลบได้)
 
 // modal แก้ไขข้อมูล KOL ที่ส่งไปแล้ว
-function EditSubmissionModal({ token, sub, groups = [], products = [], onClose, onSaved, agencyName }) {
+// platformsFor(g) = Platform ที่ลิงก์นี้รับผิดชอบในกลุ่ม g (30 พ.ย. 2026) — ไม่ส่งมา = ทุก Platform ของกลุ่มแบบเดิม
+function EditSubmissionModal({ token, sub, groups = [], products = [], onClose, onSaved, agencyName, platformsFor = groupPlatforms }) {
     // ไม่มีช่องค่าตัวแล้ว — ทีมเป็นคนกรอกค่าตัวที่หน้าแคมเปญ (ProjectDetail) ทางเดียว
     // body ที่ส่งไปจึงไม่มี budget เลย เอเจนซี่แจ้งเรทที่เสนอผ่านแชท หรือช่อง "หมายเหตุถึงทีม" แทน
     const [f, setF] = useState({
@@ -106,7 +107,7 @@ function EditSubmissionModal({ token, sub, groups = [], products = [], onClose, 
                                 onChange={e => { const p = e.target.value; setF(st => rowWithAccountLink({ ...st, platform: p, content_type: '', tier: '' }, p, st.link_account)); }}>
                                 {/* ค่าปัจจุบันที่ไม่อยู่ในตัวเลือกของกลุ่มแล้ว (แถวเก่า / Platform ที่ถูกเอาออกจากกลุ่ม) ยังต้องเห็นและเปลี่ยนได้ */}
                                 {(() => {
-                                    const opts = grp ? groupPlatforms(grp) : PLATFORMS;
+                                    const opts = grp ? platformsFor(grp) : PLATFORMS;
                                     return (f.platform && !opts.includes(f.platform) ? [f.platform, ...opts] : opts).map(p => <option key={p} value={p}>{p}</option>);
                                 })()}
                             </select>
@@ -429,13 +430,14 @@ function LeftoverBox({ rows, group, agencyName, onEdit, onDelete, onNote, hidden
 
 // ขอบเขตที่ลิงก์นี้เห็นในกลุ่มหนึ่ง: Platform ที่รับผิดชอบ (หรือที่กำลังกรอง) + สินค้าของ Platform เหล่านั้น
 // ใช้ทั้งแท็บรายชื่อ (GroupSection) และหัวกลุ่มในแท็บ On Process ให้เห็นตรงกัน
-function agencyScopeOf(group, scopePlatforms = [], platFilter = 'all') {
-    const groupPlats = groupPlatforms(group);
-    const platforms = platFilter !== 'all' ? [platFilter]
-        : (scopePlatforms.length ? scopePlatforms.filter(p => groupPlats.includes(p)) : groupPlats);
+// scope = agency_scope จาก server · Platform คิดทีละกลุ่ม (30 พ.ย. 2026 — กลุ่ม 2 ทำ Facebook ด้วยได้ โดยกลุ่มอื่นไม่เห็น Facebook)
+// กรอง Platform ที่กลุ่มนี้ไม่ได้รับผิดชอบ = ว่าง (ผู้เรียกซ่อนกลุ่ม) — เดิมคืน [ตัวที่กรอง] แม้กลุ่มไม่มี
+function agencyScopeOf(group, scope = {}, platFilter = 'all') {
+    const mine = agencyGroupPlatforms(scope, group);
+    const platforms = platFilter !== 'all' ? mine.filter(p => p === platFilter) : mine;
     const products = platforms.length
         ? [...new Set(platforms.flatMap(p => productsFor(group, p)))]
-        : (group.products || []);
+        : [];
     return { platforms, products };
 }
 
@@ -443,11 +445,11 @@ function agencyScopeOf(group, scopePlatforms = [], platFilter = 'all') {
 // productFilter / knownCodes = ตัวกรองสินค้าของแท็บรายชื่อ — ซ่อนเฉพาะแถวที่ไม่ตรง ตัวเลขเทียบเป้ายังนับทุกคน
 // hidden = ตัวกรองกลุ่มไม่ได้เลือกกลุ่มนี้ — ซ่อนเฉย ๆ ไม่ถอดออก แถวที่พิมพ์ค้างไว้ (ยังไม่กด ✓) ใน TypeBox จะได้ไม่หายตอนสลับกลุ่ม
 // onPickProduct(code, add) = กดรหัสสินค้าที่หัวกลุ่มเพื่อกรอง (ตัวกรองสินค้าของแท็บรายชื่อ · 21 ต.ค. 2026)
-function GroupSection({ token, group, gi, subs, onReload, onEdit, onDelete, onNote, agencyName, scopePlatforms = [], platFilter = 'all', productFilter = [], knownCodes = [], onClearProductFilter, onPickProduct, hidden = false }) {
-    // Platform ที่กำลังดูอยู่ — งบ / จำนวนคน / Content ต่อคน ต้องคิดเฉพาะขอบเขตนี้
-    const { platforms: scopePlats, products: groupProducts } = agencyScopeOf(group, scopePlatforms, platFilter);
-    // เห็นแค่แถวของ Platform ที่เจ้านี้รับผิดชอบ ไม่ใช่ทั้งกลุ่ม
-    const myAllocs = allocsInScope(group, platFilter === 'all' ? scopePlatforms : [platFilter]);
+function GroupSection({ token, group, gi, subs, onReload, onEdit, onDelete, onNote, agencyName, scope = {}, platFilter = 'all', productFilter = [], knownCodes = [], onClearProductFilter, onPickProduct, hidden = false }) {
+    // Platform ที่กำลังดูอยู่ — งบ / จำนวนคน / Content ต่อคน ต้องคิดเฉพาะขอบเขตนี้ (ของกลุ่มนี้กลุ่มเดียว)
+    const { platforms: scopePlats, products: groupProducts } = agencyScopeOf(group, scope, platFilter);
+    // เห็นแค่แถวของ Platform ที่เจ้านี้รับผิดชอบในกลุ่มนี้ ไม่ใช่ทั้งกลุ่ม · ขอบเขตว่าง (กรอง Platform ที่กลุ่มนี้ไม่มี) = ไม่มีแถว
+    const myAllocs = scopePlats.length ? allocsInScope(group, scopePlats) : [];
     const myKol = myAllocs.reduce((s, a) => s + (Number(a.kols) || 0), 0);
     // API ส่งมาแบบใหม่สุดขึ้นก่อน — กลับด้านให้คนที่บันทึกทีหลังต่อท้ายลงมาเรื่อย ๆ
     const groupRows = subs.filter(s => s.group_key === group.key && (platFilter === 'all' || s.platform === platFilter))
@@ -462,7 +464,7 @@ function GroupSection({ token, group, gi, subs, onReload, onEdit, onDelete, onNo
     const productNeeds = productKolProgress(group, subs, scopePlats);
 
     // ช่องกรอก 1 ช่อง = Platform + Content Type — กรอกในช่องไหนก็เป็นของช่องนั้น ไม่ต้องติ๊กเอง
-    const cells = contentCells(group, scopePlats);
+    const cells = scopePlats.length ? contentCells(group, scopePlats) : [];   // [] ของ contentCells = ทุก Platform — ห้ามส่งตอนขอบเขตว่าง
     const known = new Set(cells.map(cellKey));
     // คนที่มีคลิปของสินค้าที่เลือก (คนละหลายคลิป = เช็คทุกคลิป)
     const showPerson = s => (s._clips || [s]).some(c => matchProducts(c, productFilter, knownCodes));
@@ -698,10 +700,17 @@ export default function AgencyPortal() {
     const scope = info.agency_scope || {};
     const scopeProducts = scope.products || [];
     const scopePlatforms = scope.platforms || [];
-    // Platform ที่เจ้านี้รับผิดชอบจริง — ถ้าลิงก์ไม่ได้จำกัดไว้ ใช้ Platform ที่มีอยู่ในกลุ่มที่เห็น
-    const myPlatforms = scopePlatforms.length
-        ? scopePlatforms
-        : [...new Set((info.ad_groups || []).flatMap(g => groupPlatforms(g)))];
+    // Platform ที่เจ้านี้รับผิดชอบจริง = รวมของทุกกลุ่มที่เห็น (คิดทีละกลุ่ม · 30 พ.ย. 2026) — ไม่มีกลุ่ม = ตามลิงก์
+    const groupPlatsOf = g => agencyGroupPlatforms(scope, g);
+    const myPlatforms = (info.ad_groups || []).length
+        ? [...new Set((info.ad_groups || []).flatMap(groupPlatsOf))]
+        : scopePlatforms;
+    // ป้าย Platform ที่รับผิดชอบ: กลุ่มทำไม่เท่ากัน (กลุ่ม 2 ทำ Facebook ด้วย) = บอกเลขกลุ่มต่อท้าย Platform ที่ไม่ได้ทำทุกกลุ่ม
+    const platGroupsNote = p => {
+        const gs = info.ad_groups || [];
+        const has = gs.map((g, gi) => (groupPlatsOf(g).includes(p) ? gi + 1 : 0)).filter(Boolean);
+        return has.length && has.length < gs.length ? ` (กลุ่มที่ ${has.join(', ')})` : '';
+    };
     const scopeKol = scope.kol_count || 0;
     const formProducts = scopeProducts.length ? scopeProducts : products;   // จำกัดสินค้าในฟอร์มตามที่รับผิดชอบ
     // บรีฟต่อสินค้า เฉพาะของเจ้านี้
@@ -788,7 +797,7 @@ export default function AgencyPortal() {
                         </div>
                         <div className="agency-info-item">
                             <div className="agency-info-k">Platform ที่รับผิดชอบ</div>
-                            <div>{scopePlatforms.length ? <div className="chip-list" style={{ marginTop: 4 }}>{scopePlatforms.map(p => <span className="chip-item" key={p} style={{ padding: '4px 11px' }}>{p}</span>)}</div> : <span className="muted">ทุก Platform</span>}</div>
+                            <div>{(adGroups.length ? myPlatforms.length : scopePlatforms.length) ? <div className="chip-list" style={{ marginTop: 4 }}>{(adGroups.length ? myPlatforms : scopePlatforms).map(p => <span className="chip-item" key={p} style={{ padding: '4px 11px' }}>{p}{adGroups.length ? platGroupsNote(p) : ''}</span>)}</div> : <span className="muted">ทุก Platform</span>}</div>
                         </div>
                     </div>
                 </div>
@@ -891,9 +900,9 @@ export default function AgencyPortal() {
                         <>
                             {/* เลือกดูทีละกลุ่ม — การ์ดกลุ่มอื่นซ่อน (เลขกลุ่มยังเป็นลำดับเดิม gi) · เลือก "ไม่ระบุกลุ่ม" = ซ่อนการ์ดกลุ่มจริงทั้งหมด */}
                             {adGroups.map((g, gi) => (
-                                <GroupSection key={g.key || gi} token={token} group={g} gi={gi} subs={subs} onReload={load} onEdit={setEditSub} onDelete={deleteSub} onNote={saveNote} agencyName={info.agency_name} scopePlatforms={scopePlatforms} platFilter={platFilter} productFilter={prodFilter} knownCodes={knownCodes} onClearProductFilter={() => setProdFilter([])}
+                                <GroupSection key={g.key || gi} token={token} group={g} gi={gi} subs={subs} onReload={load} onEdit={setEditSub} onDelete={deleteSub} onNote={saveNote} agencyName={info.agency_name} scope={scope} platFilter={platFilter} productFilter={prodFilter} knownCodes={knownCodes} onClearProductFilter={() => setProdFilter([])}
                                     onPickProduct={(code, add) => setProdFilter(v => pickProduct(v, code, add))}
-                                    hidden={curGroup !== 'all' && g.key !== curGroup} />
+                                    hidden={(curGroup !== 'all' && g.key !== curGroup) || (platFilter !== 'all' && !groupPlatsOf(g).includes(platFilter))} />
                             ))}
                             {/* เลือกกลุ่มจริงอยู่ = ไม่โชว์การ์ดไม่ระบุกลุ่ม · เลือก "ไม่ระบุกลุ่ม" = การ์ดนี้ต้องขึ้นเสมอ ไม่งั้นกรองสินค้าต่อจนไม่เหลือใครแล้วหน้าว่างสนิท */}
                             {(curGroup === NO_GROUP || (curGroup === 'all' && ungrouped.length > 0)) && (
@@ -994,7 +1003,7 @@ export default function AgencyPortal() {
                             subs={subs}
                             stage={stage} onClearStage={() => setStage('all')}
                             groups={adGroups}
-                            conceptScope={g => agencyScopeOf(g, scopePlatforms)}
+                            conceptScope={g => agencyScopeOf(g, scope)}
                             scope={token}
                             directEdit
                             canRemark={user.role === 'agency'}
@@ -1025,6 +1034,7 @@ export default function AgencyPortal() {
                     groups={adGroups}
                     products={products}
                     agencyName={info.agency_name}
+                    platformsFor={groupPlatsOf}
                     onClose={() => setEditSub(null)}
                     onSaved={() => { setEditSub(null); load(); setSavedMsg('✓ แก้ไขข้อมูลแล้ว'); setTimeout(() => setSavedMsg(''), 3000); }}
                 />

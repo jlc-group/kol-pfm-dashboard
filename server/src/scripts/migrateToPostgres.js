@@ -124,12 +124,12 @@ async function insert(c, table, cols, row) {
                 const r = await c.query(
                     `INSERT INTO agency_links
                        (project_id, token, name, groups, products, platforms, kol_count,
-                        team_read_at, agency_read_at, created_at, updated_at)
-                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`,
+                        team_read_at, agency_read_at, created_at, updated_at, group_platforms)
+                     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`,
                     [p.id, l.token, asText(l.name), asJson(l.groups, []), asJson(l.products, []),
                      asJson(l.platforms, []), asNum(l.kol_count),
                      l.team_read_at || null, l.agency_read_at || null,
-                     l.created_at, l.updated_at || null]);
+                     l.created_at, l.updated_at || null, asJson(l.group_platforms, {})]);
                 const linkId = r.rows[0].id;
                 count('agency_links');
 

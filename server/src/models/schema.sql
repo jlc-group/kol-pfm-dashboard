@@ -149,6 +149,9 @@ CREATE TABLE IF NOT EXISTS agency_links (
     updated_at     TIMESTAMPTZ
 );
 CREATE INDEX IF NOT EXISTS idx_agency_links_project ON agency_links(project_id);
+-- Platform ต่อกลุ่ม (30 พ.ย. 2026): { "<key กลุ่ม>": ["TikTok", "Facebook"] } — ตั้งเฉพาะกลุ่มที่ต่างจาก platforms (ค่ากลาง)
+-- ค่าเริ่มต้น {} = ลิงก์เดิมทำงานเหมือนเดิมทุกอย่าง · โค้ดทนฐานที่ยังไม่มีคอลัมน์ (อ่าน = {} · ตั้งค่า = ตอบ 409)
+ALTER TABLE agency_links ADD COLUMN IF NOT EXISTS group_platforms JSONB NOT NULL DEFAULT '{}'::jsonb;
 
 -- ---------- agency_messages (แชททีม ↔ เอเจนซี่) ----------
 -- id เป็นสตริงสั้นเดาไม่ได้ (เช่น 'rmf3k2a9x') ไม่ใช่เลขรัน — คงรูปแบบเดิมไว้

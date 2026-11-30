@@ -6,7 +6,7 @@
  */
 const fs = require('fs');
 const path = require('path');
-const { nextPostCheck, postCheckDecision, postCheckWaiting, POST_CHECK_OPEN, sameInstant: sameInstantPC, postNoGencode, gencodeDays, gencodeDayLeft, normalizeStamp, pfmSourceBrands } = require('./logic');
+const { nextPostCheck, postCheckDecision, postCheckWaiting, POST_CHECK_OPEN, sameInstant: sameInstantPC, postNoGencode, gencodeDays, gencodeDayLeft, normalizeStamp, pfmSourceBrands, cleanGroupPlatforms, linkScopeByGroup } = require('./logic');
 const { displayName } = require('../data/userNames');   // ชื่อคนบันทึก = ชื่อที่แสดงก่อน (28 ต.ค. 2026)
 
 const DATA_DIR = path.join(__dirname, '..', '..', 'data');
@@ -445,14 +445,7 @@ function enrichProject(p) {
 // id ของไฟล์ report — สั้นแต่เดาไม่ได้ ใช้อ้างอิงตอนเปิด/ลบ
 const genReportId = () => 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
-// Platform ของกลุ่ม — รองรับทั้ง platforms[] แบบใหม่ และ platform เดี่ยว/ที่ติดอยู่กับ allocation แบบเดิม
-function linkGroupPlatforms(g) {
-    const set = new Set();
-    (g.platforms || []).forEach(p => { if (p) set.add(p); });
-    if (g.platform) set.add(g.platform);
-    (g.allocations || []).forEach(a => { if (a.platform) set.add(a.platform); });
-    return [...set];
-}
+// Platform ของกลุ่ม / ขอบเขตต่อกลุ่มของลิงก์ใช้ตัวกลางใน logic.js (linkScopeByGroup) — สูตรเดียวกับ pg
 // Content Type/Photo-VDO/Format ของกลุ่ม — โครงใหม่เก็บแยกต่อ Platform ใน allocations
 // Content ที่ 1 คนต้องทำ — ตั้งแยกต่อ Platform ได้ (TikTok 2 คลิป / Facebook 1 ก็ได้)
 // ห้ามใช้ grp.clips ตรง ๆ เพราะนั่นคือค่าของ Platform แรกเท่านั้น
@@ -608,10 +601,14 @@ const projects = {
             name: (name && String(name).trim()) || `เอเจนซี่ ${p.agency_links.length + 1}`,
             groups: Array.isArray(opts.groups) ? opts.groups.filter(Boolean) : [],   // กลุ่มที่รับผิดชอบ (ว่าง = ใช้ Platform/สินค้ากรองแทน)
             products: Array.isArray(opts.products) ? opts.products : [],   // สินค้าที่รับผิดชอบ
-            platforms: Array.isArray(opts.platforms) ? opts.platforms : [], // Platform ที่รับผิดชอบ
+            platforms: Array.isArray(opts.platforms) ? opts.platforms : [], // Platform ที่รับผิดชอบ (ค่ากลางของทุกกลุ่ม)
             kol_count: Number(opts.kol_count) || 0,                         // จำนวน KOL ที่ต้องส่ง
             created_at: now()
         };
+        // Platform ต่อกลุ่ม (30 พ.ย. 2026) — เก็บเฉพาะที่ตั้งไว้ (ลิงก์ที่ไม่ได้ตั้งรูปร่างเหมือนเดิม เหมือน pg linkOut)
+        const gp = cleanGroupPlatforms(opts.group_platforms);
+        Object.keys(gp).forEach(k => { if (!link.groups.includes(k)) delete gp[k]; });
+        if (Object.keys(gp).length) link.group_platforms = gp;
         p.agency_links.push(link);
         persist();
         return clone(link);
@@ -774,6 +771,12 @@ const projects = {
         if (Array.isArray(fields.groups)) link.groups = fields.groups.filter(Boolean);
         if (Array.isArray(fields.products)) link.products = fields.products.filter(Boolean);
         if (Array.isArray(fields.platforms)) link.platforms = fields.platforms.filter(Boolean);
+        // Platform ต่อกลุ่ม: ส่งมา = แทนทั้งชุด ({} = ล้าง) · ไม่ส่งแต่เปลี่ยนกลุ่ม = ตัดกลุ่มที่ไม่ได้เลือกแล้วออก
+        if (fields.group_platforms !== undefined || Array.isArray(fields.groups)) {
+            const gp = cleanGroupPlatforms(fields.group_platforms !== undefined ? fields.group_platforms : link.group_platforms);
+            Object.keys(gp).forEach(k => { if (!(link.groups || []).includes(k)) delete gp[k]; });
+            if (Object.keys(gp).length) link.group_platforms = gp; else delete link.group_platforms;
+        }
         if (fields.kol_count !== undefined) link.kol_count = Number(fields.kol_count) || 0;
         link.updated_at = now();
         persist();
@@ -796,7 +799,8 @@ const projects = {
                     const picked = (link.groups || []).filter(Boolean);
                     // เลือกกลุ่มไว้แล้ว = ขอบเขตยึดตามกลุ่ม ถ้าไม่ได้ระบุ Platform/สินค้าเองก็เติมจากกลุ่มให้
                     const gs = picked.length ? (p.ad_groups || []).filter(g => picked.includes(g.key)) : [];
-                    const gPlats = [...new Set(gs.flatMap(g => linkGroupPlatforms(g)))];
+                    // Platform คิดทีละกลุ่ม (30 พ.ย. 2026) — สูตรเดียวกับ pg/projects.js resolveToken
+                    const scope = linkScopeByGroup(link, gs);
                     const gProds = [...new Set(gs.flatMap(g => g.products || []))];
                     return {
                         project: clone(p),
@@ -804,7 +808,8 @@ const projects = {
                             token: link.token, name: link.name,
                             groups: picked,
                             products: (link.products && link.products.length) ? link.products : gProds,
-                            platforms: (link.platforms && link.platforms.length) ? link.platforms : gPlats,
+                            platforms: gs.length ? scope.all : (link.platforms || []),
+                            group_platforms: scope.byGroup,
                             kol_count: link.kol_count || 0,
                             reports: clone(link.reports || []), scoped: true
                         }
