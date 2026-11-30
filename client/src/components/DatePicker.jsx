@@ -10,13 +10,16 @@ const pad = n => String(n).padStart(2, '0');
 const toISO = (y, m, d) => `${y}-${pad(m + 1)}-${pad(d)}`;
 
 // ปฏิทินเลือกวัน — value = "YYYY-MM-DD"
-export default function DatePicker({ value, onChange, disabled, placeholder = 'เลือกวันที่' }) {
+// min = วันแรกที่เลือกได้ (YYYY-MM-DD · 30 พ.ย. 2026 ไทม์ไลน์ล็อก: วันลงคลิปเร็วสุด) — วันก่อนหน้านั้นเป็นสีเทากดไม่ได้
+export default function DatePicker({ value, onChange, disabled, placeholder = 'เลือกวันที่', min = '' }) {
     const [open, setOpen] = useState(false);
     const ref = useRef(null);
     const today = new Date();
     const sel = value ? value.split('-').map(Number) : null; // [y,m,d]
-    const [viewY, setViewY] = useState(sel ? sel[0] : today.getFullYear());
-    const [viewM, setViewM] = useState(sel ? sel[1] - 1 : today.getMonth());
+    const minSel = /^\d{4}-\d{2}-\d{2}$/.test(min || '') ? min.split('-').map(Number) : null;
+    const startView = sel || minSel;   // ยังไม่เลือก + มีวันเร็วสุด = เปิดมาที่เดือนของวันเร็วสุด
+    const [viewY, setViewY] = useState(startView ? startView[0] : today.getFullYear());
+    const [viewM, setViewM] = useState(startView ? startView[1] - 1 : today.getMonth());
 
     // ปฏิทินใช้ position:fixed เพราะบางที่ (เช่นตาราง On Process) อยู่ในกรอบที่เลื่อนแนวนอน
     // ถ้าใช้ absolute ปฏิทินจะโดนกรอบตัดหายไปครึ่งหนึ่ง
@@ -54,6 +57,7 @@ export default function DatePicker({ value, onChange, disabled, placeholder = '�
 
     function openCal() {
         if (sel) { setViewY(sel[0]); setViewM(sel[1] - 1); }
+        else if (minSel) { setViewY(minSel[0]); setViewM(minSel[1] - 1); }
         if (!open) { place(); requestAnimationFrame(place); }
         setOpen(o => !o);
     }
@@ -83,6 +87,8 @@ export default function DatePicker({ value, onChange, disabled, placeholder = '�
 
     const isSel = c => sel && sel[0] === c.y && sel[1] - 1 === c.m && sel[2] === c.d;
     const isToday = c => today.getFullYear() === c.y && today.getMonth() === c.m && today.getDate() === c.d;
+    const beforeMin = c => !!minSel && toISO(c.y, c.m, c.d) < min;
+    const todayBlocked = !!minSel && toISO(today.getFullYear(), today.getMonth(), today.getDate()) < min;
 
     return (
         <div className="dp" ref={ref}>
@@ -108,7 +114,8 @@ export default function DatePicker({ value, onChange, disabled, placeholder = '�
                     <div className="dp-grid">
                         {cells.map((c, i) => (
                             <button type="button" key={i}
-                                className={'dp-cell' + (c.other ? ' other' : '') + (isSel(c) ? ' sel' : '') + (isToday(c) ? ' today' : '')}
+                                className={'dp-cell' + (c.other ? ' other' : '') + (isSel(c) ? ' sel' : '') + (isToday(c) ? ' today' : '') + (beforeMin(c) ? ' off' : '')}
+                                disabled={beforeMin(c)} title={beforeMin(c) ? `เลือกได้ตั้งแต่ ${fmtDate(min)}` : undefined}
                                 onClick={() => pick(c.y, c.m, c.d)}>
                                 {c.d}
                             </button>
@@ -116,7 +123,7 @@ export default function DatePicker({ value, onChange, disabled, placeholder = '�
                     </div>
                     <div className="dp-foot">
                         <button type="button" className="dp-link" onClick={() => { onChange(''); setOpen(false); }}>Clear</button>
-                        <button type="button" className="dp-link" onClick={() => { const t = new Date(); pick(t.getFullYear(), t.getMonth(), t.getDate()); }}>Today</button>
+                        <button type="button" className="dp-link" disabled={todayBlocked} onClick={() => { const t = new Date(); pick(t.getFullYear(), t.getMonth(), t.getDate()); }}>Today</button>
                     </div>
                 </div>
             )}

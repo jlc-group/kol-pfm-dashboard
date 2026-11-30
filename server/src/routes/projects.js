@@ -20,6 +20,7 @@ const {
     linkGroupPlatforms, checkLinkGroupPlatforms, CART_PLATFORMS
 } = require('../store/logic');
 const { soloInput, buildSoloGroup, soloPersons, soloAccountsText, soloName, soloDeleteBlock } = require('../store/soloKol');
+const timelineRules = require('../store/campaignTimeline');   // ไทม์ไลน์ล็อก + สินค้าพร้อมส่ง (30 พ.ย. 2026)
 const { isMixedTier, mixedTierError } = require('../data/tiers');
 const { displayName, nameKey } = require('../data/userNames');   // ชื่อคนบันทึก = ชื่อที่แสดงก่อน (เจ้าของบัญชีตั้งเองได้ 28 ต.ค. 2026)
 const { canUseMyWork } = require('../data/roles');
@@ -237,6 +238,22 @@ router.post('/', async (req, res, next) => {
         if (!teamId) return res.status(400).json({ status: 'error', message: 'ผู้ใช้ยังไม่ได้สังกัดทีม' });
 
         const createFields = { ...req.body, team_id: teamId, created_by: req.user.id };
+        // timeline / product_check สร้างที่ server เท่านั้น (ค่าที่หน้าเว็บส่งมาไม่ใช้)
+        delete createFields.timeline; delete createFields.product_check;
+        delete createFields.product_readiness; delete createFields.timeline_override;
+        // แคมเปญ KOL (30 พ.ย. 2026): วันที่ 0 = วันนี้ · วันเริ่มลงคลิป ≥ วันเริ่มนับ + 21 วัน · บอกความพร้อมสินค้าทุกตัว · สร้างแล้วล็อกไทม์ไลน์
+        if (normCampaignType(req.body.campaign_type) === 'kol') {
+            const tl = timelineRules.buildCreateTimeline({
+                start: req.body.start_date, end: req.body.end_date, today: todayTH(),
+                groups: req.body.ad_groups, items: req.body.product_readiness,
+                creator: req.body.creator, isAdmin: (req.account || req.user).role === 'admin',
+                override: req.body.timeline_override, at: new Date().toISOString()
+            });
+            if (tl.error) return res.status(tl.error.code).json({ status: 'error', code: tl.error.key, message: tl.error.message, earliest: tl.error.earliest });
+            createFields.creator = String(req.body.creator).trim();
+            createFields.timeline = tl.timeline;
+            if (tl.product_check) createFields.product_check = tl.product_check;
+        }
         // ติดตะกร้า (11 พ.ย. 2026): จัดค่าให้ตรงตัว — TikTok = true / false / null · Platform อื่นไม่เก็บ (ยังไม่มีของเดิมให้ยก)
         if (Array.isArray(createFields.ad_groups)) createFields.ad_groups = carryCart(createFields.ad_groups, []);
         if (req.body.hire_items !== undefined && req.body.hire_items !== null && !Array.isArray(req.body.hire_items)) {
@@ -267,8 +284,11 @@ router.post('/', async (req, res, next) => {
         }
         delete createFields.expected_updated_at;
         const data = await store.projects.create(createFields);
+        const tlNote = createFields.timeline
+            ? ` · ลงคลิป ${createFields.start_date} → จบ ${createFields.end_date} (ล็อกไทม์ไลน์${createFields.timeline.override ? ' · admin ข้ามกติกา 3 สัปดาห์: ' + createFields.timeline.override.reason : ''})`
+            : '';
         await record(req, data.id, 'create',
-            data.campaign_type === 'other' ? 'สร้างแคมเปญ (Talent)' : 'สร้างแคมเปญ', data.name, teamId);
+            (data.campaign_type === 'other' ? 'สร้างแคมเปญ (Talent)' : 'สร้างแคมเปญ') + tlNote, data.name, teamId);
         res.status(201).json({ status: 'success', data });
     } catch (err) { next(err); }
 });
@@ -416,6 +436,11 @@ router.put('/:id', async (req, res, next) => {
         if (Object.prototype.hasOwnProperty.call(req.body, 'brand') && !canSeeBrand(req.account || req.user, req.body.brand)) {
             return res.status(403).json({ status: 'error', message: 'เลือกได้เฉพาะแบรนด์ที่คุณได้รับสิทธิ์' });
         }
+        // ไทม์ไลน์ล็อก (30 พ.ย. 2026): timeline / product_check แก้ผ่านเส้นนี้ไม่ได้เลย (มีเส้นของตัวเอง)
+        // แคมเปญที่ล็อกแล้ว: วันที่ / ชื่อคนสร้างที่ต่างจากในฐาน = 409 (ค่าเท่าเดิม / ไม่ส่งมา = ผ่าน · หน้าเว็บที่เปิดค้างก่อน deploy ได้ข้อความให้ F5)
+        delete req.body.timeline; delete req.body.product_check; delete req.body.product_readiness; delete req.body.timeline_override;
+        const lockMsg = timelineRules.lockedFieldChange(check.project, req.body);
+        if (lockMsg) return res.status(409).json({ status: 'error', code: 'TIMELINE_LOCKED', message: lockMsg });
         // สลับประเภทแคมเปญทีหลังไม่ได้ — แคมเปญ KOL ที่มีรายชื่อ/คลิป/ค่าแอดอยู่แล้ว
         // ถ้าเปลี่ยนเป็น 'other' ข้อมูลพวกนั้นจะหายจากหน้าโฆษณาและรายงานทันทีโดยไม่มีอะไรเตือน
         if (Object.prototype.hasOwnProperty.call(req.body, 'campaign_type')) {
@@ -504,6 +529,74 @@ router.put('/:id', async (req, res, next) => {
             : 'แก้ไขข้อมูลแคมเปญ';
         await record(req, req.params.id, 'update', summary, data.name, data.team_id);
         res.json({ status: 'success', data });
+    } catch (err) { next(err); }
+});
+
+// ===== ไทม์ไลน์ล็อก + สินค้าพร้อมส่ง ของแคมเปญ KOL (30 พ.ย. 2026 · กติกาใน store/campaignTimeline.js) =====
+const fmtDayTH = d => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); return m ? `${Number(m[3])}/${Number(m[2])}/${m[1]}` : (d || '—'); };
+const actorText = (byName, onBehalf, creator) => `โดย ${byName}${onBehalf && creator ? ` ทำแทน ${creator}` : ''}`;
+// แคมเปญ KOL ที่แก้ได้ (สิทธิ์ตามแบรนด์) — KOL รายคน / งาน Talent ไม่มีกติกานี้
+async function timelineProject(req, res) {
+    const check = await canEditProject(req, req.params.id);
+    if (!check.ok) { res.status(check.code).json({ status: 'error', message: check.message }); return null; }
+    if (normCampaignType(check.project.campaign_type) !== 'kol') {
+        res.status(400).json({ status: 'error', message: 'ไทม์ไลน์ล็อกใช้กับแคมเปญ KOL เท่านั้น' });
+        return null;
+    }
+    return check.project;
+}
+const sendTimelineResult = (res, out) => {
+    if (!out) return res.status(404).json({ status: 'error', message: 'ไม่พบแคมเปญ' }), true;
+    if (out.error) return res.status(out.error.code || 400).json({ status: 'error', code: out.error.key, message: out.error.message, earliest: out.error.earliest }), true;
+    return false;
+};
+
+// POST /api/projects/:id/timeline — เลื่อน / แก้ไทม์ไลน์ที่ล็อกแล้ว (ต้องมีเหตุผล + ชื่อคนเลื่อน)
+router.post('/:id/timeline', async (req, res, next) => {
+    try {
+        const p = await timelineProject(req, res);
+        if (!p) return;
+        // มีคลิปลงแล้ว = เปลี่ยนได้แค่วันจบ (admin เปลี่ยนวันเริ่มได้)
+        const subs = await store.submissions.listByProject(p.id);
+        const hasPosted = subs.some(x => x.post_url && String(x.post_url).trim());
+        const isAdmin = (req.account || req.user).role === 'admin';
+        const out = await store.projects.updateTimeline(p.id, row => timelineRules.applyTimelineChange(row, req.body, {
+            today: todayTH(), isAdmin, hasPosted, at: new Date().toISOString()
+        }));
+        if (sendTimelineResult(res, out)) return;
+        const c = out.change;
+        const what = [c.from.start !== c.to.start ? `ลงคลิป ${fmtDayTH(c.from.start)} → ${fmtDayTH(c.to.start)}` : '',
+            c.from.end !== c.to.end ? `จบ ${fmtDayTH(c.from.end)} → ${fmtDayTH(c.to.end)}` : ''].filter(Boolean).join(' · ');
+        await record(req, p.id, 'timeline',
+            `${c.kind === 'typo' ? 'แก้วันที่กรอกผิด' : 'เลื่อนไทม์ไลน์'}: ${what} · เหตุผล: ${timelineRules.REASON_LABEL[c.reason_type]} — ${c.reason} (${actorText(c.by_name, c.on_behalf, p.creator)})${c.override ? ' · admin ข้ามกติกา 3 สัปดาห์: ' + c.override.reason : ''}`,
+            p.name, p.team_id);
+        res.json({ status: 'success', data: await store.projects.findByIdFull(p.id) });
+    } catch (err) { next(err); }
+});
+
+// PUT /api/projects/:id/product-check — อัปเดตความพร้อมของสินค้า (ใครก็ได้ · ชื่อตั้งต้นคนสร้าง · ชื่ออื่นติ๊กทำแทน)
+router.put('/:id/product-check', async (req, res, next) => {
+    try {
+        const p = await timelineProject(req, res);
+        if (!p) return;
+        const out = await store.projects.updateTimeline(p.id, row => timelineRules.applyProductCheck(row, req.body, {
+            today: todayTH(), at: new Date().toISOString()
+        }));
+        if (sendTimelineResult(res, out)) return;
+        await record(req, p.id, 'product_check', `สินค้าพร้อมส่ง: ${out.lines.join(' · ')} (${actorText(out.actor.byName, out.actor.onBehalf, p.creator)})`, p.name, p.team_id);
+        res.json({ status: 'success', data: await store.projects.findByIdFull(p.id) });
+    } catch (err) { next(err); }
+});
+
+// POST /api/projects/:id/timeline/lock — แคมเปญเดิม (สร้างก่อนมีกติกา) กดล็อกไทม์ไลน์เข้าระบบเอง
+router.post('/:id/timeline/lock', async (req, res, next) => {
+    try {
+        const p = await timelineProject(req, res);
+        if (!p) return;
+        const out = await store.projects.updateTimeline(p.id, row => timelineRules.lockLegacyTimeline(row, { at: new Date().toISOString() }));
+        if (sendTimelineResult(res, out)) return;
+        await record(req, p.id, 'timeline', `ล็อกไทม์ไลน์ (แคมเปญเดิม): ลงคลิป ${fmtDayTH(p.start_date)} → จบ ${fmtDayTH(p.end_date)}`, p.name, p.team_id);
+        res.json({ status: 'success', data: await store.projects.findByIdFull(p.id) });
     } catch (err) { next(err); }
 });
 

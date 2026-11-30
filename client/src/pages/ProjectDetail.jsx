@@ -12,6 +12,7 @@ import GroupNeedHead, { groupClipNeed } from '../components/GroupNeedHead.jsx';
 import ProductMultiSelect from '../components/ProductMultiSelect.jsx';
 import TeamAddRows from '../components/TeamAddRows.jsx';
 import TeamEditKolModal from '../components/TeamEditKolModal.jsx';
+import CampaignTimeline from '../components/CampaignTimeline.jsx';
 import { accountLinkProblem, accountLinkPlaceholder, normalizeAccountLink, rowWithAccountLink } from '../data/talentSocials.js';
 import { unreadCount } from '../components/MessageBox.jsx';
 import ChatDock from '../components/ChatDock.jsx';
@@ -1209,6 +1210,9 @@ export default function ProjectDetail() {
                     <div><div className="pd-metric-label">Project Owner</div><div className="pd-metric-value sm">{project.owner || '—'}</div></div>
                 </div>
             </div>
+
+            {/* ไทม์ไลน์ล็อก + สินค้าพร้อมส่ง (30 พ.ย. 2026) — เลื่อนต้องมีเหตุผล · แคมเปญเดิมกดล็อกเองได้ */}
+            <CampaignTimeline project={project} hasPosted={submissions.some(s => s.post_url && String(s.post_url).trim())} onChanged={() => load()} />
 
             {/* รายละเอียด / บรีฟ / สินค้า */}
             {(project.objective || project.brief_link || project.brief_file || project.products?.length > 0 || project.ad_groups?.length > 0) && (

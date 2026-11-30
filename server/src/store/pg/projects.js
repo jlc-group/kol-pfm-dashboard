@@ -193,8 +193,10 @@ const projects = {
 
     // client = ทรานแซกชันที่เปิดค้างไว้ (createSolo) · ไม่ส่ง = เขียนตรง
     async create(fields, client) {
+        // แคมเปญ KOL ใหม่มีไทม์ไลน์ล็อก / สินค้าพร้อมส่งมาด้วย (30 พ.ย. 2026) — insert + เขียนสองช่องนี้ในทรานแซกชันเดียว
+        if (!client && (fields.timeline || fields.product_check)) return await withTransaction(c => projects.create(fields, c));
         const stamp = now();
-        return await insertRow('projects', {
+        const row = await insertRow('projects', {
             team_id: fields.team_id,
             created_by: fields.created_by,
             name: fields.name,
@@ -222,6 +224,40 @@ const projects = {
             created_at: stamp,
             updated_at: stamp
         }, client);
+        // ใส่คอลัมน์เดิมก่อน แล้วค่อยเขียน timeline / product_check เมื่อฐานมีคอลัมน์แล้ว (ฐานที่ยังไม่ setup-db = สร้างแบบเดิม ไม่ล็อก)
+        if (fields.timeline || fields.product_check) {
+            const extra = {};
+            if (fields.timeline && 'timeline' in row) extra.timeline = asJson(fields.timeline);
+            if (fields.product_check && 'product_check' in row) extra.product_check = asJson(fields.product_check);
+            if (Object.keys(extra).length) return await updateRow('projects', row.id, extra, client);
+        }
+        return row;
+    },
+
+    // ไทม์ไลน์ / สินค้าพร้อมส่ง (30 พ.ย. 2026) — ล็อกแถวแล้วให้ fn ตัดสินจากค่าล่าสุดในฐาน (สองคนกดเลื่อนพร้อมกันไม่ทับกัน)
+    // fn(row) → { data: {start_date?, end_date?, timeline?, product_check?} } | { error: {code, message} }
+    // ฐานที่ยังไม่มีคอลัมน์ (ยังไม่ setup-db) = { error 409 } · ไม่เจอแคมเปญ = null
+    async updateTimeline(id, fn) {
+        const n = intId(id);
+        if (n === null) return null;
+        return await withTransaction(async (c) => {
+            const r = await c.query('SELECT * FROM projects WHERE id = $1 FOR UPDATE', [n]);
+            const row = r.rows[0];
+            if (!row) return null;
+            if (!('timeline' in row) || !('product_check' in row)) {
+                return { error: { code: 409, key: 'TIMELINE_NOT_READY', message: 'ระบบยังไม่พร้อมเก็บไทม์ไลน์ (รอเพิ่มช่องในฐานข้อมูล) — ติดต่อผู้ดูแลระบบ' } };
+            }
+            const out = fn(clone(row));
+            if (!out || out.error) return out;
+            const d = {};
+            if (out.data.start_date !== undefined) d.start_date = asDate(out.data.start_date);
+            if (out.data.end_date !== undefined) d.end_date = asDate(out.data.end_date);
+            if (out.data.timeline !== undefined) d.timeline = asJson(out.data.timeline);
+            if (out.data.product_check !== undefined) d.product_check = asJson(out.data.product_check);
+            d.updated_at = now();
+            const saved = await updateRow('projects', n, d, c);
+            return { ...out, row: saved };
+        });
     },
 
     // KOL รายคน: แถวแคมเปญ (campaign_type 'solo') + แถวคลิปทั้งหมด ในทรานแซกชันเดียว — สำเร็จทั้งชุดหรือไม่เกิดอะไรเลย

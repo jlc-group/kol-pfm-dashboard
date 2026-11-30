@@ -54,9 +54,12 @@ export const fileLabel = f => (f.slot === 'brief' ? f.name : `${f.slot}: ${f.nam
 export function saveProjectDraft(uid, d, now = Date.now()) {
     if (!draftHasContent(d)) { clearProjectDraft(uid); return; }
     const files = fileList(d);
-    mem = { uid, at: now, stored: false, form: d.form, adGroups: d.adGroups, productBriefs: d.productBriefs, briefFile: d.briefFile || null, pbFiles: d.pbFiles || {}, files };
+    // productReady / tlOverride = ความพร้อมสินค้า + admin ข้ามกติกา 3 สัปดาห์ (ไทม์ไลน์ล็อก 30 พ.ย. 2026)
+    const productReady = isMap(d.productReady) ? d.productReady : {};
+    const tlOverride = isMap(d.tlOverride) ? d.tlOverride : null;
+    mem = { uid, at: now, stored: false, form: d.form, adGroups: d.adGroups, productBriefs: d.productBriefs, briefFile: d.briefFile || null, pbFiles: d.pbFiles || {}, productReady, tlOverride, files };
     try {
-        window.localStorage.setItem(keyOf(uid), JSON.stringify({ v: VER, at: now, form: d.form, adGroups: d.adGroups, productBriefs: d.productBriefs, files }));
+        window.localStorage.setItem(keyOf(uid), JSON.stringify({ v: VER, at: now, form: d.form, adGroups: d.adGroups, productBriefs: d.productBriefs, productReady, tlOverride, files }));
         mem.stored = true;
     } catch { /* เก็บข้ามการรีเฟรชไม่ได้ — ยังมีในหน่วยความจำ */ }
 }
@@ -67,7 +70,7 @@ export function clearProjectDraft(uid) {
 }
 
 const fromMem = () => ({ at: mem.at, form: mem.form, adGroups: mem.adGroups, productBriefs: mem.productBriefs,
-    briefFile: mem.briefFile, pbFiles: mem.pbFiles, lostFiles: lostOf(mem.files, mem) });
+    briefFile: mem.briefFile, pbFiles: mem.pbFiles, productReady: mem.productReady || {}, tlOverride: mem.tlOverride || null, lostFiles: lostOf(mem.files, mem) });
 
 // อ่านร่างของผู้ใช้นี้ → { at, form, adGroups, productBriefs, briefFile, pbFiles, lostFiles: [{ slot, name }] } หรือ null
 export function readProjectDraft(uid, now = Date.now()) {
@@ -95,7 +98,8 @@ export function readProjectDraft(uid, now = Date.now()) {
     if (mine && mine.at === raw.at) return fromMem();
     if (mem && mem.uid === uid) mem = null;
     const files = (Array.isArray(raw.files) ? raw.files : []).filter(f => isMap(f) && f.slot).map(f => ({ slot: String(f.slot), name: String(f.name ?? '') }));
-    const d = { at: raw.at, form: raw.form, adGroups: raw.adGroups, productBriefs: isMap(raw.productBriefs) ? raw.productBriefs : {}, briefFile: null, pbFiles: {} };
+    const d = { at: raw.at, form: raw.form, adGroups: raw.adGroups, productBriefs: isMap(raw.productBriefs) ? raw.productBriefs : {}, briefFile: null, pbFiles: {},
+        productReady: isMap(raw.productReady) ? raw.productReady : {}, tlOverride: isMap(raw.tlOverride) ? raw.tlOverride : null };
     d.lostFiles = lostOf(files, d);
     return draftHasContent(d) || d.lostFiles.length ? d : null;
 }

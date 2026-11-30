@@ -1,5 +1,11 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+
+// ไทม์ไลน์ล็อก (30 พ.ย. 2026): แคมเปญ KOL ใหม่ต้องมีวันลงคลิป ≥ วันนี้ + 21 วัน · วันจบ · ชื่อคนสร้าง (Project Owner)
+// + บอกความพร้อมของสินค้าทุกตัวในกลุ่ม (store/campaignTimeline.js) — เทสต์นี้ไม่ได้ทดสอบเรื่องนั้น จึงส่งค่าที่ผ่านกติกาไปเฉย ๆ
+const tlDay = n => new Date(Date.now() + 7 * 3600 * 1000 + n * 86400000).toISOString().slice(0, 10);
+const KOL_TL = { start_date: tlDay(25), end_date: tlDay(40), creator: 'แพรว' };
+const readyAll = groups => Object.fromEntries([...new Set((groups || []).flatMap(g => [...(g.products || []), ...(g.blocks || []).flatMap(b => b.products || [])]))].map(c => [c, { status: 'ready' }]));
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -247,7 +253,7 @@ test('saving the full job form without the scope field keeps every request\'s Sc
 
 // ---------------------------------------------------------------- เส้น API: ผู้ดูแลงาน
 
-test('creating a Talent job needs ผู้ดูแลงาน; KOL campaigns do not', async () => {
+test('creating a Talent job needs ผู้ดูแลงาน; KOL campaigns need Project Owner + timeline (30 พ.ย. 2026)', async () => {
     user();
     let created = [];
     store.projects.create = async fields => { created.push(fields); return { id: 70, ...fields }; };
@@ -269,11 +275,14 @@ test('creating a Talent job needs ผู้ดูแลงาน; KOL campaigns 
     assert.equal(data.creator, 'แพรว', 'เก็บชื่อที่ตัดช่องว่างแล้ว');
     assert.equal(data.hire_items[0].scope, SCOPE);
 
-    // แคมเปญ KOL (ไม่ระบุประเภท / ระบุ kol) สร้างได้โดยไม่มีผู้ดูแลงานเหมือนเดิม
-    assert.equal((await create({})).status, 201);
-    assert.equal((await create({ campaign_type: 'kol', creator: '' })).status, 201);
+    // แคมเปญ KOL (ไม่ระบุประเภท / ระบุ kol): ตั้งแต่ 30 พ.ย. 2026 ต้องมี Project Owner (คนสร้าง) + วันลงคลิป ≥ วันนี้ + 21 + วันจบ (ไทม์ไลน์ล็อก)
+    assert.equal((await create({})).status, 400, 'ไม่มีคนสร้าง / วันที่ = สร้างไม่ได้');
+    assert.equal((await create({ campaign_type: 'kol', ...KOL_TL, creator: '' })).status, 400);
+    assert.equal((await create({ ...KOL_TL })).status, 201);
+    assert.equal((await create({ campaign_type: 'kol', ...KOL_TL, creator: '  แพรว  ' })).status, 201);
     assert.equal(created.length, 3);
-    assert.equal(created[2].creator, '', 'แคมเปญ KOL ไม่แตะค่าที่ส่งมา');
+    assert.equal(created[2].creator, 'แพรว', 'เก็บชื่อที่ตัดช่องว่างแล้ว');
+    assert.equal(created[2].timeline.original.start, KOL_TL.start_date, 'ล็อกไทม์ไลน์ตอนสร้าง');
 });
 
 test('ผู้ดูแลงาน of a Talent job cannot be cleared, but saves that do not send it are unaffected', async () => {

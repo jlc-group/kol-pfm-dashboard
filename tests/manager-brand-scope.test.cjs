@@ -4,6 +4,12 @@
 // • ทุกเส้นที่ใช้ allowedBrands ส่งขอบเขตแบรนด์ของ Manager ไปที่ store (ภาพรวม / งบ / รายงาน / แคมเปญ / Ads)
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+
+// ไทม์ไลน์ล็อก (30 พ.ย. 2026): แคมเปญ KOL ใหม่ต้องมีวันลงคลิป ≥ วันนี้ + 21 วัน · วันจบ · ชื่อคนสร้าง (Project Owner)
+// + บอกความพร้อมของสินค้าทุกตัวในกลุ่ม (store/campaignTimeline.js) — เทสต์นี้ไม่ได้ทดสอบเรื่องนั้น จึงส่งค่าที่ผ่านกติกาไปเฉย ๆ
+const tlDay = n => new Date(Date.now() + 7 * 3600 * 1000 + n * 86400000).toISOString().slice(0, 10);
+const KOL_TL = { start_date: tlDay(25), end_date: tlDay(40), creator: 'แพรว' };
+const readyAll = groups => Object.fromEntries([...new Set((groups || []).flatMap(g => [...(g.products || []), ...(g.blocks || []).flatMap(b => b.products || [])]))].map(c => [c, { status: 'ready' }]));
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -132,7 +138,7 @@ test('แคมเปญแบรนด์อื่น: Manager เปิด/แ
     assert.equal((await call(2, 'PUT', '/api/projects/52', { status: 'Active' })).status, 403);
     assert.equal((await call(2, 'PUT', '/api/projects/51', { status: 'Active' })).status, 200);
     assert.equal((await call(2, 'POST', '/api/projects', { name: 'x', brand: 'Code Lab' })).status, 403);
-    assert.equal((await call(2, 'POST', '/api/projects', { name: 'x', brand: 'Beauterry' })).status, 201);
+    assert.equal((await call(2, 'POST', '/api/projects', { name: 'x', brand: 'Beauterry', ...KOL_TL })).status, 201);
     assert.equal((await call(3, 'POST', '/api/projects', { name: 'x', brand: 'Beauterry' })).status, 403, 'ยังไม่ได้กำหนดแบรนด์ = สร้างไม่ได้');
     assert.equal((await call(1, 'PUT', '/api/projects/52', { status: 'Active' })).status, 200, 'admin ทุกแบรนด์');
 });

@@ -15,7 +15,9 @@ const ACTION_META = {
     remove_kol: { icon: 'trash', cls: 'act-delete', label: 'เอา KOL ออก' },
     brief: { icon: 'file', cls: 'act-update', label: 'บรีฟ' },
     fee: { icon: 'coins', cls: 'act-update', label: 'ค่าตัว' },
-    assign_reviewer: { icon: 'clipboard', cls: 'act-update', label: 'คนตรวจคลิป' }
+    assign_reviewer: { icon: 'clipboard', cls: 'act-update', label: 'คนตรวจคลิป' },
+    timeline: { icon: 'calendar', cls: 'act-update', label: 'ไทม์ไลน์' },        // เลื่อน / ล็อกไทม์ไลน์ (30 พ.ย. 2026)
+    product_check: { icon: 'clipboard', cls: 'act-update', label: 'สินค้าพร้อมส่ง' }
 };
 
 function fmtTime(iso) {

@@ -527,6 +527,9 @@ const projects = {
             product_briefs: fields.product_briefs || {},   // บรีฟต่อสินค้า { code: { link, file } }
             platform_briefs: fields.platform_briefs || {}, // บรีฟหลักต่อ Platform { platform: { link, file } }
             platform_budgets: fields.platform_budgets || {}, // งบต่อ Platform { platform: number }
+            // ไทม์ไลน์ล็อก + สินค้าพร้อมส่ง (30 พ.ย. 2026) — null = ไม่ใช้กติกา (แคมเปญเดิม / งานอื่น)
+            timeline: fields.timeline || null,
+            product_check: fields.product_check || null,
             kol_target: fields.kol_target || 0,
             budget: fields.budget || 0, start_date: fields.start_date || null,
             end_date: fields.end_date || null, status: fields.status || 'Draft',
@@ -546,6 +549,16 @@ const projects = {
         if (fields.campaign_type !== undefined) p.campaign_type = fields.campaign_type === 'other' || fields.campaign_type === 'solo' ? fields.campaign_type : 'kol';
         p.updated_at = now(); persist();
         return clone(p);
+    },
+    // ไทม์ไลน์ / สินค้าพร้อมส่ง (30 พ.ย. 2026) — คู่กับ pg updateTimeline: fn(row) ตัดสินจากค่าล่าสุด
+    async updateTimeline(id, fn) {
+        const p = db.projects.find(p => p.id === Number(id));
+        if (!p) return null;
+        const out = fn(clone({ timeline: null, product_check: null, ...p }));
+        if (!out || out.error) return out;
+        for (const k of ['start_date', 'end_date', 'timeline', 'product_check']) if (out.data[k] !== undefined) p[k] = clone(out.data[k]);
+        p.updated_at = now(); persist();
+        return { ...out, row: clone(p) };
     },
     // บันทึกไฟล์บรีฟของสินค้าหนึ่งตัว (เก็บใน product_briefs[code].file)
     async setProductBriefFile(id, code, meta) {

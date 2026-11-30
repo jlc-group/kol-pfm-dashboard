@@ -1,5 +1,11 @@
 const { test, before, after } = require('node:test');
 const assert = require('node:assert/strict');
+
+// ไทม์ไลน์ล็อก (30 พ.ย. 2026): แคมเปญ KOL ใหม่ต้องมีวันลงคลิป ≥ วันนี้ + 21 วัน · วันจบ · ชื่อคนสร้าง (Project Owner)
+// + บอกความพร้อมของสินค้าทุกตัวในกลุ่ม (store/campaignTimeline.js) — เทสต์นี้ไม่ได้ทดสอบเรื่องนั้น จึงส่งค่าที่ผ่านกติกาไปเฉย ๆ
+const tlDay = n => new Date(Date.now() + 7 * 3600 * 1000 + n * 86400000).toISOString().slice(0, 10);
+const KOL_TL = { start_date: tlDay(25), end_date: tlDay(40), creator: 'แพรว' };
+const readyAll = groups => Object.fromEntries([...new Set((groups || []).flatMap(g => [...(g.products || []), ...(g.blocks || []).flatMap(b => b.products || [])]))].map(c => [c, { status: 'ready' }]));
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -305,7 +311,7 @@ test('PUT /api/projects/:id: แท็บเก่าไม่ทำค่าต
     const g = GROUP();
     g.blocks[0].sets[1].cart = 'false';
     g.blocks[1].sets[0].cart = true;
-    res = await call('POST', '/projects', { name: 'ใหม่', brand: 'Beauterry', ad_groups: [g] });
+    res = await call('POST', '/projects', { name: 'ใหม่', brand: 'Beauterry', ad_groups: [g], ...KOL_TL, product_readiness: readyAll([g]) });
     assert.equal(res.status, 201, await res.text());
     const cg = created.at(-1).ad_groups[0];
     assert.deepEqual(cg.blocks[0].sets.map(s => s.cart), [true, null]);

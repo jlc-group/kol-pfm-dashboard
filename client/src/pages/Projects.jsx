@@ -6,6 +6,7 @@ import Icon from '../components/Icon.jsx';
 import ProjectForm from '../components/ProjectForm.jsx';
 import { visibleBrands } from '../data/brands.js';
 import { groupPlatforms, quotaOf, clipCountFor } from '../data/adGroups.js';
+import { timelineInfo, productInfo } from '../data/campaignTimeline.js';
 import SoloKolForm from '../components/SoloKolForm.jsx';
 import SoloKolList from './projects/SoloKolList.jsx';
 import { matchSoloSearch } from '../data/soloKol.js';
@@ -182,6 +183,16 @@ export default function Projects() {
                     {p.owner && <span className="pcard-owner">👤 {p.owner}</span>}
                     {dateRange(p) && <span>📅 {dateRange(p)}</span>}
                 </div>
+                {/* ไทม์ไลน์ล็อก + สินค้าพร้อมส่ง (30 พ.ย. 2026) — แคมเปญเดิมที่ยังไม่ล็อก / ไม่เคยบอกสินค้า ไม่มีป้าย */}
+                {(() => {
+                    const ti = timelineInfo(p), pi = productInfo(p);
+                    const chips = [];
+                    if (ti.locked && ti.postponeCount > 0) chips.push(<span className="tl-chip warn" key="pp">เลื่อน {ti.postponeCount} ครั้ง</span>);
+                    if (pi.state === 'pending' || pi.state === 'unknown') {
+                        chips.push(<span className={'tl-chip ' + (pi.tooLate.length ? 'bad' : 'warn')} key="pc">📦 ยังไม่พร้อม {pi.pending.length + pi.unknown.length}</span>);
+                    }
+                    return chips.length ? <div className="pcard-tl">{chips}</div> : null;
+                })()}
                 <div className="pcard-foot">
                     <div>
                         <div className="pcard-budget-val">฿{Number(p.budget).toLocaleString('th-TH')}</div>

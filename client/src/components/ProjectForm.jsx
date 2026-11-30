@@ -20,6 +20,8 @@ import {
     packBundles, copyProductSet, sameProductSet,
     needCart, setCartOk, cartValue, packCart, withSetCart, cartConflicts
 } from '../data/adGroups.js';
+import { campaignProductCodes, readinessAnchor, earliestPost, readinessProblems, todayTH, isDay } from '../data/campaignTimeline.js';
+import { fmtDate } from '../utils/date.js';
 
 // รายชื่อทีมงานที่รับเป็น Owner ของแคมเปญ — แก้/เพิ่มชื่อตรงนี้ได้เลย
 // ตั้งใจไม่ดึงจากรายชื่อผู้ใช้ในระบบ เพราะบัญชีล็อกอิน (admin/member) ไม่ใช่คนที่ดูแลแคมเปญจริง
@@ -191,6 +193,15 @@ export default function ProjectForm({ editing, onClose, onSaved, focusGroup = nu
     });
     const [form, setForm] = useState(() => (restored ? { ...initForm(null), ...restored.form } : initForm(editing)));
     const [adGroups, setAdGroups] = useState(() => (restored ? restored.adGroups : initGroups(editing)));
+    // ไทม์ไลน์ล็อก (30 พ.ย. 2026) — ประกาศก่อน effect เก็บร่างที่อ้างถึง (ไม่งั้น TDZ ตอน render)
+    // ร่างที่กู้มาเก็บความพร้อม + admin ข้ามกติกาไว้ด้วย (ผลรีวิว) — วันที่ของเข้าที่ผ่านไปแล้ว (กู้ร่างวันหลัง) ล้างให้เลือกใหม่
+    const [productReady, setProductReady] = useState(() => {
+        const pr = restored && restored.productReady && typeof restored.productReady === 'object' ? restored.productReady : {};
+        const t = todayTH();
+        return Object.fromEntries(Object.entries(pr).map(([c, it]) => [c, it && it.status === 'pending' && it.eta && it.eta < t ? { ...it, eta: '' } : it]));
+    });      // { CODE: { status: 'ready'|'pending', eta } } (สร้างใหม่เท่านั้น)
+    const [tlOverride, setTlOverride] = useState(() => (restored && restored.tlOverride && typeof restored.tlOverride === 'object'
+        ? { on: !!restored.tlOverride.on, reason: String(restored.tlOverride.reason || '') } : { on: false, reason: '' }));   // admin ข้ามกติกา 3 สัปดาห์
     const [focusIdx, setFocusIdx] = useState(() => (isEdit && Number.isInteger(focusGroup) && focusGroup >= 0 ? focusGroup : null));
     const focus = focusIdx !== null && focusIdx < adGroups.length ? focusIdx : null;   // กลุ่มหาย (ไม่น่าเกิด) = ฟอร์มเต็ม
     const groupEls = useRef({});
@@ -234,8 +245,8 @@ export default function ProjectForm({ editing, onClose, onSaved, focusGroup = nu
     useEffect(() => {
         if (!mounted.current) { mounted.current = true; return; }
         if (isEdit || created.current) return;
-        saveProjectDraft(uid, { form, adGroups, productBriefs, briefFile, pbFiles, pending: restored ? restored.lostFiles : [] });
-    }, [isEdit, uid, form, adGroups, productBriefs, briefFile, pbFiles, restored]);
+        saveProjectDraft(uid, { form, adGroups, productBriefs, briefFile, pbFiles, productReady, tlOverride, pending: restored ? restored.lostFiles : [] });
+    }, [isEdit, uid, form, adGroups, productBriefs, briefFile, pbFiles, productReady, tlOverride, restored]);
     function clearForm() {
         if (!window.confirm('ล้างข้อมูลที่กรอกไว้ทั้งหมด แล้วเริ่มกรอกใหม่?')) return;
         clearProjectDraft(uid);
@@ -246,9 +257,17 @@ export default function ProjectForm({ editing, onClose, onSaved, focusGroup = nu
         setBriefFile(null);
         if (briefInputRef.current) briefInputRef.current.value = '';
         setBundlePick({});
+        setProductReady({});
+        setTlOverride({ on: false, reason: '' });
         setError('');
         setRestored(null);
     }
+    // ===== ไทม์ไลน์ล็อก + สินค้าพร้อมส่ง (30 พ.ย. 2026 · กติกาที่ server/src/store/campaignTimeline.js) =====
+    // สร้าง: วันที่ 0 = วันนี้ · บอกความพร้อมสินค้าทุกตัว · วันลงคลิป ≥ วันเริ่มนับ + 21 · สร้างแล้วล็อก
+    // แก้ไขแคมเปญที่ล็อกแล้ว: วันที่ / คนสร้าง แก้ในฟอร์มนี้ไม่ได้ (ไม่ส่งไป server) — เปลี่ยนที่ปุ่ม "เลื่อนไทม์ไลน์" หน้าแคมเปญ
+    const isAdmin = user?.role === 'admin';
+    const tlLocked = isEdit && !!(editing && editing.timeline);
+    const setReady = (code, patch) => setProductReady(m => ({ ...m, [code]: { ...(m[code] || {}), ...patch } }));
     const brandOpts = visibleBrands(user);
     // ตอนแก้ไข ถ้าแบรนด์เดิมไม่อยู่ในรายการ (เช่นชื่อแบรนด์เก่า) ต้องโชว์ไว้ ไม่งั้นช่องจะว่างแล้วบันทึกไม่ผ่าน
     const keepBrand = isEdit && editing.brand && !brandOpts.includes(editing.brand) ? editing.brand : null;
@@ -418,6 +437,14 @@ export default function ProjectForm({ editing, onClose, onSaved, focusGroup = nu
     });
     // เลือกกลุ่ม Target ได้หลายอัน (array)
 
+    // ไทม์ไลน์ตอนสร้าง: วันเริ่มนับ = วันนี้ / วันที่ของเข้าตัวที่ช้าที่สุด → วันลงคลิปเร็วสุด
+    const tlToday = todayTH();
+    const tlCodes = campaignProductCodes(adGroups);
+    const tlItems = Object.fromEntries(tlCodes.filter(c => productReady[c]).map(c => [c, productReady[c]]));
+    const tlAnchor = readinessAnchor(tlToday, tlItems);
+    const tlEarliest = earliestPost(tlAnchor);
+    const tlTooSoon = !isEdit && !!form.start_date && form.start_date < tlEarliest;
+    const tlOverrideOk = isAdmin && tlOverride.on && tlOverride.reason.trim().length >= 5;
     // ตรวจว่ากรอกครบทุกช่องไหม (คืน list ช่องที่ยังไม่ครบ)
     function validate() {
         const m = [];
@@ -457,8 +484,12 @@ export default function ProjectForm({ editing, onClose, onSaved, focusGroup = nu
         // แยกจำนวน KOL ต่อสินค้า: ทุกสินค้าใส่อย่างน้อย 1 คน และรวมแล้วต้องเท่าจำนวน KOL ของ Platform พอดี
         m.push(...kolProblems());
         m.push(...cartProblems());
-        if (!form.start_date) m.push('วันเริ่ม (Start)');
-        if (!form.end_date) m.push('วันสิ้นสุด (End)');
+        if (!form.start_date) m.push('วันเริ่มลงคลิป (KOL)');
+        if (!form.end_date) m.push('วันจบแคมเปญ');
+        // สินค้าพร้อมส่ง + วันลงคลิปเร็วสุด (30 พ.ย. 2026)
+        m.push(...readinessProblems(tlCodes, productReady, tlToday).map(t => 'สินค้าพร้อมส่ง — ' + t));
+        if (tlTooSoon && !tlOverrideOk) m.push(`วันเริ่มลงคลิปต้องไม่ก่อน ${fmtDate(tlEarliest)} (KOL ต้องมีเวลาอย่างน้อย 3 สัปดาห์)`);
+        if (form.start_date && form.end_date && form.end_date < form.start_date) m.push('วันจบแคมเปญต้องไม่ก่อนวันเริ่มลงคลิป');
         return m;
     }
 
@@ -467,6 +498,8 @@ export default function ProjectForm({ editing, onClose, onSaved, focusGroup = nu
         if (!isEdit) {
             const m = validate();
             if (m.length) { setError('กรุณากรอกให้ครบทุกช่อง: ' + m.join(', ')); return; }
+            // สร้างแล้วไทม์ไลน์ล็อก — ถามก่อน (เปลี่ยนวันทีหลังต้องเลื่อนพร้อมเหตุผล)
+            if (!window.confirm(`ยืนยันสร้างแคมเปญ?\n\nหลังสร้าง ไทม์ไลน์จะถูกล็อก: KOL ลงคลิป ${fmtDate(form.start_date)} → จบ ${fmtDate(form.end_date)}\nเปลี่ยนวันภายหลังต้องกด "เลื่อนไทม์ไลน์" ในหน้าแคมเปญ และใส่เหตุผล`)) return;
         } else {
             // ตอนแก้ไขไม่บังคับช่องอื่น (แคมเปญเก่าบางอันกรอกไม่ครบ) แต่จำนวน KOL ต่อสินค้าที่เปิดแยกไว้ต้องรวมได้ตรง
             // + ติดตะกร้าของ TikTok ต้องเลือกครบ (ผู้ใช้สั่งบังคับเลือก 11 พ.ย. 2026)
@@ -532,6 +565,14 @@ export default function ProjectForm({ editing, onClose, onSaved, focusGroup = nu
                 end_date: form.end_date || null
             };
             if (isEdit) body.status = form.status;
+            if (!isEdit) {
+                // ความพร้อมของสินค้าทุกตัว (server ตรวจซ้ำ + ล็อกไทม์ไลน์) · admin ข้ามกติกา 3 สัปดาห์ต้องมีเหตุผล
+                body.product_readiness = Object.fromEntries(tlCodes.map(c => [c, productReady[c]
+                    ? { status: productReady[c].status, eta: productReady[c].status === 'pending' ? (productReady[c].eta || null) : null } : null]));
+                if (tlTooSoon && tlOverrideOk) body.timeline_override = { reason: tlOverride.reason.trim() };
+            }
+            // แคมเปญที่ล็อกไทม์ไลน์แล้ว: วันที่ / คนสร้าง ไม่ส่ง (เปลี่ยนที่ปุ่มเลื่อนไทม์ไลน์) — ฟอร์มที่เปิดค้างระหว่างมีคนเลื่อนจะได้ไม่ชน
+            if (tlLocked) { delete body.start_date; delete body.end_date; delete body.creator; }
 
             let saved;
             if (isEdit) {
@@ -1199,16 +1240,80 @@ export default function ProjectForm({ editing, onClose, onSaved, focusGroup = nu
                     </div>
 
                     {/* ช่อง Project Owner เดิมตรงนี้เอาออกแล้ว (ผู้ใช้สั่ง 19 ต.ค. 2026) — ย้ายไปใช้ช่องบนสุดแทน (เดิม Project Creator) */}
-                    {focus === null && <div className="field-row">
-                        <div className="field">
-                            <label>Period (Start)</label>
-                            <DatePicker value={form.start_date} onChange={v => update('start_date', v)} />
+                    {/* สินค้าพร้อมส่งให้ KOL (30 พ.ย. 2026) — สร้างใหม่ต้องบอกทุกตัว: พร้อมส่งแล้ว / ยังไม่พร้อม + วันที่คาดว่าของจะเข้า
+                        ของที่ยังไม่พร้อม = วันลงคลิปเร็วสุดนับ 21 วันจากวันที่ของเข้า (ตัวที่ช้าที่สุด) · หลังสร้างอัปเดตได้ที่หน้าแคมเปญ */}
+                    {!isEdit && tlCodes.length > 0 && (
+                        <div className="field tl-ready">
+                            <label>สินค้าพร้อมส่งให้ KOL * <span className="dash-section-sub">บอกทุกตัว — พร้อมส่งแล้ว หรือวันที่คาดว่าของจะเข้า</span></label>
+                            <div className="tl-ready-list">
+                                {tlCodes.map(code => {
+                                    const it = productReady[code] || {};
+                                    return (
+                                        <div className={'tl-ready-row' + (it.status ? '' : ' need')} key={code}>
+                                            <span className="tl-ready-code" title={productLabel(code)}><b>{code}</b> {productLabel(code).replace(code + ' - ', '')}</span>
+                                            <div className="tl-ready-opts" role="radiogroup" aria-label={`ความพร้อมของ ${code}`}>
+                                                <label className={'tl-ready-opt' + (it.status === 'ready' ? ' on ok' : '')}>
+                                                    <input type="radio" name={'ready-' + code} checked={it.status === 'ready'} onChange={() => setReady(code, { status: 'ready' })} /> พร้อมส่งแล้ว
+                                                </label>
+                                                <label className={'tl-ready-opt' + (it.status === 'pending' ? ' on wait' : '')}>
+                                                    <input type="radio" name={'ready-' + code} checked={it.status === 'pending'} onChange={() => setReady(code, { status: 'pending' })} /> ยังไม่พร้อม
+                                                </label>
+                                                {it.status === 'pending' && (
+                                                    <span className="tl-ready-eta">ของเข้า <DatePicker value={it.eta || ''} min={tlToday} onChange={v => setReady(code, { eta: v })} placeholder="วันที่คาดว่าของจะเข้า" /></span>
+                                                )}
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                            {tlCodes.length > 1 && (
+                                <button type="button" className="btn-ghost tl-ready-all" onClick={() => setProductReady(Object.fromEntries(tlCodes.map(c => [c, { status: 'ready' }])))}>✓ พร้อมส่งทุกตัว</button>
+                            )}
                         </div>
+                    )}
+                    {focus === null && tlLocked && (
                         <div className="field">
-                            <label>Period (End)</label>
-                            <DatePicker value={form.end_date} onChange={v => update('end_date', v)} />
+                            <label>ไทม์ไลน์</label>
+                            <div className="tl-locked-box">
+                                🔒 KOL ลงคลิป <b>{fmtDate(form.start_date)}</b> → จบแคมเปญ <b>{fmtDate(form.end_date)}</b>
+                                <span className="tl-locked-hint">ล็อกแล้ว — เปลี่ยนได้ที่ปุ่ม "เลื่อนไทม์ไลน์" ในหน้าแคมเปญ (ใส่เหตุผล)</span>
+                            </div>
                         </div>
-                    </div>}
+                    )}
+                    {focus === null && !tlLocked && <>
+                        {!isEdit && (
+                            <div className={'tl-create-hint' + (tlTooSoon ? ' bad' : '')} role="status">
+                                สร้างวันนี้ <b>{fmtDate(tlToday)}</b> · KOL ลงคลิปได้เร็วสุด <b>{fmtDate(tlEarliest)}</b>
+                                {tlAnchor > tlToday ? <> (21 วันนับจากวันที่ของเข้า {fmtDate(tlAnchor)})</> : <> (ต้องสร้างล่วงหน้าอย่างน้อย 3 สัปดาห์)</>}
+                            </div>
+                        )}
+                        <div className="field-row">
+                            <div className="field">
+                                <label>{isEdit ? 'Period (Start)' : 'วันเริ่มลงคลิป (KOL) *'}</label>
+                                <DatePicker value={form.start_date} onChange={v => update('start_date', v)}
+                                    min={!isEdit && !(isAdmin && tlOverride.on) ? tlEarliest : ''} />
+                            </div>
+                            <div className="field">
+                                <label>{isEdit ? 'Period (End)' : 'วันจบแคมเปญ *'}</label>
+                                <DatePicker value={form.end_date} onChange={v => update('end_date', v)}
+                                    min={!isEdit ? (isDay(form.start_date) ? form.start_date : tlEarliest) : ''} />
+                            </div>
+                        </div>
+                        {isEdit && <p className="field-hint">แคมเปญนี้สร้างก่อนมีไทม์ไลน์ล็อก — แก้วันได้ตามเดิม · กด "ล็อกไทม์ไลน์" ในหน้าแคมเปญเพื่อใช้กติกาใหม่</p>}
+                        {/* admin ข้ามกติกา 3 สัปดาห์ได้ (แคมเปญด่วน) — ต้องใส่เหตุผล เก็บไว้ในไทม์ไลน์ + ประวัติ */}
+                        {/* โชว์กับ admin ตลอดตอนสร้าง (ผลรีวิว: เดิมขึ้นเฉพาะตอนเลือกวันเร็วไปแล้ว แต่ปฏิทินกดวันเร็วไม่ได้ → ช่องไม่เคยขึ้น) */}
+                        {!isEdit && isAdmin && (
+                            <div className="tl-override">
+                                <label className="tl-override-check">
+                                    <input type="checkbox" checked={tlOverride.on} onChange={e => setTlOverride(o => ({ ...o, on: e.target.checked }))} /> ข้ามกติกา 3 สัปดาห์ (admin · แคมเปญด่วน)
+                                </label>
+                                {tlOverride.on && (
+                                    <input className="tl-override-reason" value={tlOverride.reason} maxLength={500}
+                                        onChange={e => setTlOverride(o => ({ ...o, reason: e.target.value }))} placeholder="เหตุผลที่ต้องเร็วกว่า 3 สัปดาห์ (อย่างน้อย 5 ตัวอักษร)" />
+                                )}
+                            </div>
+                        )}
+                    </>}
 
                     {!isEdit && missing.length > 0 && (
                         <div className="form-missing-hint">⚠️ กรุณากรอกให้ครบก่อนบันทึก: {missing.join(' · ')}</div>

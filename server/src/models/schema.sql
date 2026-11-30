@@ -109,6 +109,12 @@ CREATE INDEX IF NOT EXISTS idx_projects_created ON projects(created_at DESC);
 -- ALTER แบบ IF NOT EXISTS: ฐานที่มีข้อมูลอยู่แล้วรัน `npm run setup-db` ซ้ำได้ ไม่กระทบข้อมูลเดิม
 ALTER TABLE projects ADD COLUMN IF NOT EXISTS campaign_type VARCHAR(20) NOT NULL DEFAULT 'kol';
 ALTER TABLE projects ADD COLUMN IF NOT EXISTS hire_items    JSONB       NOT NULL DEFAULT '[]'::jsonb;
+-- ไทม์ไลน์ล็อก + สินค้าพร้อมส่ง ของแคมเปญ KOL (30 พ.ย. 2026 · store/campaignTimeline.js)
+-- timeline = { v, locked_at, created_day, anchor_date, lead_days, original:{start,end}, changes:[...] } · NULL = แคมเปญเดิมที่ยังไม่ล็อก
+-- product_check = { items: { CODE: {status: ready|pending, eta, note, by_name, at} }, log: [...] } · NULL = ยังไม่เคยบอก
+-- ไม่มี DEFAULT — แถวเดิมทั้งหมดเป็น NULL ทำงานเหมือนเดิม · เขียนผ่านเส้นของตัวเองเท่านั้น (ไม่อยู่ใน projectPatchData)
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS timeline      JSONB;
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS product_check JSONB;
 CREATE INDEX IF NOT EXISTS idx_projects_type ON projects(campaign_type);
 
 -- ---------- project_kols (KOL ส่วนกลางที่ถูกหยิบเข้าแคมเปญ) ----------
