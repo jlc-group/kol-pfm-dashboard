@@ -400,6 +400,9 @@ export default function ProjectDetail() {
     // แถวที่กำลังแก้ข้อมูล Account (ปุ่ม ✎ ในตารางรายชื่อ · 16 พ.ย. 2026)
     const [editKol, setEditKol] = useState(null);
     const [showEdit, setShowEdit] = useState(false);
+    // กดการ์ดกลุ่ม (30 พ.ย. 2026) = เปิดฟอร์มแก้แคมเปญแบบแสดงเฉพาะกลุ่มนั้น · null = ฟอร์มเต็ม (ปุ่ม "แก้ไข" ด้านบน)
+    const [editGroup, setEditGroup] = useState(null);
+    const openGroupEdit = i => { setEditGroup(i); setShowEdit(true); };
     const [showDelConfirm, setShowDelConfirm] = useState(false);
     const [deleting, setDeleting] = useState(false);
     const [submissions, setSubmissions] = useState([]);
@@ -1143,7 +1146,7 @@ export default function ProjectDetail() {
                             {STATUS_ORDER.map(s => <option key={s} value={s}>{STATUS_LABEL[s]}</option>)}
                         </select>
                     </label>
-                    <button className="pd-edit-btn" onClick={() => setShowEdit(true)}>
+                    <button className="pd-edit-btn" onClick={() => { setEditGroup(null); setShowEdit(true); }}>
                         <Icon name="edit" size={15} /> แก้ไข
                     </button>
                     {/* ลบแคมเปญได้เฉพาะ Admin (ผู้ใช้สั่ง 7 ต.ค. 2026 · server ตรวจซ้ำ) */}
@@ -1251,9 +1254,18 @@ export default function ProjectDetail() {
                                         // โครงใหม่ กลุ่ม > Platform > Content Type > Tier — ค่าทุกอย่างอ่านต่อ Platform
                                         const blocks = toBlocks(g);
                                         return (
-                                        <div className="adg-card" key={i}>
+                                        // กดตรงไหนของการ์ดก็แก้กลุ่มนี้ได้ (ยกเว้นลิงก์บรีฟ / ปุ่ม · ลากเลือกข้อความไม่นับ) — ปุ่ม ✎ คือทางของคีย์บอร์ด/โปรแกรมอ่านจอ
+                                        <div className="adg-card editable" key={i} title={`กดเพื่อแก้ไขกลุ่มที่ ${i + 1}`}
+                                            onClick={e => {
+                                                if (e.target.closest('a, button, input, select, textarea')) return;
+                                                if (String(window.getSelection ? window.getSelection() : '').trim()) return;
+                                                openGroupEdit(i);
+                                            }}>
                                             <div className="adg-card-head">
                                                 <span className="adg-badge">กลุ่มที่ {i + 1}</span>
+                                                <button type="button" className="adg-edit-btn" onClick={() => openGroupEdit(i)} aria-label={`แก้ไขกลุ่มที่ ${i + 1}`}>
+                                                    <Icon name="edit" size={12} /> แก้ไข
+                                                </button>
                                                 {hasOwnConcepts(g)
                                                     ? <span className="adg-concept">📝 Concept แยกตามสินค้า</span>
                                                     : g.concept && <span className="adg-concept">📝 Concept: {conceptOneLine(g.concept)}</span>}
@@ -1762,8 +1774,9 @@ export default function ProjectDetail() {
             {showEdit && (
                 <ProjectForm
                     editing={project}
-                    onClose={() => setShowEdit(false)}
-                    onSaved={() => { setShowEdit(false); load(); }}
+                    focusGroup={editGroup}
+                    onClose={() => { setShowEdit(false); setEditGroup(null); }}
+                    onSaved={() => { setShowEdit(false); setEditGroup(null); load(); }}
                 />
             )}
 

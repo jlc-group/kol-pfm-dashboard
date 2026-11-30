@@ -174,7 +174,9 @@ const initForm = editing => ({
 // ฟอร์มสร้าง/แก้ไขแคมเปญ (ใช้ร่วมกันทั้งหน้า Projects และ ProjectDetail)
 // คลิกพื้นหลังไม่ปิดหน้าต่าง (ผู้ใช้สั่ง 21 ต.ค. 2026 — เผลอคลิกนอกกรอบแล้วข้อมูลหาย) ปิดได้ที่ × / ยกเลิก เท่านั้น
 // สร้างใหม่: ข้อมูลที่กรอกเก็บเป็นร่างตลอด (utils/projectDraft.js) — ปิดก่อนกดสร้าง แล้วกดสร้างใหม่ ข้อมูลเดิมกลับมา
-export default function ProjectForm({ editing, onClose, onSaved }) {
+// focusGroup = ลำดับกลุ่ม (0, 1, ...) ที่กดมาจากการ์ดกลุ่มหน้าแคมเปญ (30 พ.ย. 2026) — เปิดมาแสดงเฉพาะกลุ่มนั้น
+// บันทึกเหมือนแก้แคมเปญปกติ (ส่งทั้งแคมเปญ) ส่วนที่ซ่อนอยู่ไม่ถูกแตะ · กด "แสดงทั้งแคมเปญ" ดู/แก้ส่วนอื่นได้
+export default function ProjectForm({ editing, onClose, onSaved, focusGroup = null }) {
     const isEdit = !!editing;
     // แบรนด์ให้เลือกเฉพาะที่ตัวเองมีสิทธิ์ (admin/manager เห็นครบ) — server ตรวจซ้ำอีกชั้นที่ routes/projects.js
     const { user } = useAuth();
@@ -189,6 +191,16 @@ export default function ProjectForm({ editing, onClose, onSaved }) {
     });
     const [form, setForm] = useState(() => (restored ? { ...initForm(null), ...restored.form } : initForm(editing)));
     const [adGroups, setAdGroups] = useState(() => (restored ? restored.adGroups : initGroups(editing)));
+    const [focusIdx, setFocusIdx] = useState(() => (isEdit && Number.isInteger(focusGroup) && focusGroup >= 0 ? focusGroup : null));
+    const focus = focusIdx !== null && focusIdx < adGroups.length ? focusIdx : null;   // กลุ่มหาย (ไม่น่าเกิด) = ฟอร์มเต็ม
+    const groupEls = useRef({});
+    // ออกจากโหมดกลุ่มเดียว → เลื่อนไปที่กลุ่มเดิมในฟอร์มเต็ม
+    function showWholeCampaign() {
+        const at = focus;
+        setFocusIdx(null);
+        if (at === null) return;
+        requestAnimationFrame(() => { const el = groupEls.current[at]; if (el && el.scrollIntoView) el.scrollIntoView({ block: 'start' }); });
+    }
     // รหัสสินค้าที่แคมเปญนี้บันทึกไว้ตอนเปิดฟอร์ม — สินค้าที่ Admin ซ่อนแล้วแต่แคมเปญนี้ใช้อยู่ เผลอติ๊กออกยังติ๊กกลับได้
     // สร้างใหม่ (รวมร่างที่กู้มา) ไม่มี — สินค้าที่ซ่อนแล้วไม่ควรเข้าแคมเปญใหม่ (ที่ติ๊กอยู่ในร่างยังเห็นจนกว่าจะติ๊กออก)
     const [savedCodes] = useState(() => (isEdit ? [...new Set(adGroups.flatMap(g => [...(g.products || []), ...(g.blocks || []).flatMap(b => b.products || [])]))] : []));
@@ -382,7 +394,8 @@ export default function ProjectForm({ editing, onClose, onSaved }) {
     };
     // บล็อกที่แยกจำนวนคนแล้วยอดไม่ตรงจำนวน KOL ของ Platform — ตรวจทั้งตอนสร้างและตอนแก้ไข (ข้อความบอกว่าขาด/เกินกี่คน)
     // มีหลายกลุ่ม = บอกเลขกลุ่มด้วย จะได้รู้ว่าต้องไปแก้ที่กลุ่มไหน
-    const kolProblems = () => adGroups.flatMap((g, gi) => {
+    const kolProblems = (only = null) => adGroups.flatMap((g, gi) => {
+        if (only !== null && gi !== only) return [];
         const plats = splitCsv(g.platform);
         return (g.blocks || []).filter(b => plats.includes(b.platform))
             .map(b => kolSplitProblem(b, adGroups.length > 1 ? `กลุ่มที่ ${gi + 1} · ${b.platform}` : b.platform))
@@ -391,7 +404,8 @@ export default function ProjectForm({ editing, onClose, onSaved }) {
     // ติดตะกร้า / ไม่ติดตะกร้า (TikTok · 11 พ.ย. 2026) — บังคับเลือกทุกชุด Content Type ทั้งตอนสร้างและตอนแก้ไข
     // (แคมเปญเดิมที่บันทึกก่อนมีช่องนี้ ต้องเลือกให้ครบก่อนบันทึกครั้งถัดไป) · บอกกลุ่ม / Platform / ชุดที่ยังไม่เลือก
     // + ชุดที่หน้าอื่นแยกไม่ออก (Content Type ซ้ำ / กลุ่มไม่ใช้ Gencode) เลือกต่างกันไม่ได้ — ดู cartConflicts
-    const cartProblems = () => adGroups.flatMap((g, gi) => {
+    const cartProblems = (only = null) => adGroups.flatMap((g, gi) => {
+        if (only !== null && gi !== only) return [];
         const plats = splitCsv(g.platform);
         const where = b => `${adGroups.length > 1 ? `กลุ่มที่ ${gi + 1} · ` : ''}${b.platform}`;
         return (g.blocks || []).filter(b => plats.includes(b.platform) && needCart(b.platform))
@@ -553,13 +567,29 @@ export default function ProjectForm({ editing, onClose, onSaved }) {
     // ตอนแก้ไขบังคับแค่จำนวน KOL ต่อสินค้า + ติดตะกร้าของ TikTok (ช่องอื่นไม่บังคับเหมือนเดิม)
     const editProblems = isEdit ? [...kolProblems(), ...cartProblems()] : [];
     const canSubmit = isEdit ? editProblems.length === 0 : missing.length === 0;
+    // โหมดกลุ่มเดียว: บอกจุดที่ต้องแก้ของกลุ่มนี้ตรง ๆ · กลุ่มอื่นมีจุดค้าง (บันทึกไม่ได้) = บอกจำนวน + ปุ่มไปดูทั้งแคมเปญ
+    const ownProblems = focus !== null ? [...kolProblems(focus), ...cartProblems(focus)] : editProblems;
+    const otherProblems = editProblems.length - ownProblems.length;
+    // โหมดกลุ่มเดียว: บันทึกแล้วกลุ่มที่ซ่อนอยู่จะเปลี่ยนด้วยไหม (ผลรีวิว 30 พ.ย.) — ฟอร์มเต็มมีคำเตือนในบล็อกของกลุ่มนั้นเอง
+    // · Target เดิมที่ไม่มีแถวไหนใช้ (แคมเปญก่อนมี Target ต่อสินค้า) ถูกเอาออกตอนบันทึก (สูตรเดียวกับคำเตือน ptgt-orphan)
+    // · กลุ่มที่ยังไม่มี Platform / สินค้า ถูกตัดออกตอนบันทึก (handleSubmit กรองทิ้ง)
+    const hiddenChanges = focus === null ? [] : adGroups.flatMap((g, gi) => {
+        if (gi === focus) return [];
+        if (!g.platform || !(g.blocks || []).some(b => (b.products || []).length)) return [`กลุ่มที่ ${gi + 1} ยังไม่มี Platform / สินค้า — จะถูกเอาออก`];
+        const plats = splitCsv(g.platform);
+        return (g.blocks || []).filter(b => plats.includes(b.platform) && needTarget(b.platform)).flatMap(b => {
+            const rows = productRows(b);
+            const o = asTargetArray(b.legacy_orphans).filter(t => !rows.some(r => rowTargetsOf(b, r).includes(t)));
+            return o.length ? [`กลุ่มที่ ${gi + 1} · ${b.platform}: Target เดิม ${o.join(', ')} จะถูกเอาออก`] : [];
+        });
+    });
 
     return (
         // ไม่มี onClick ที่พื้นหลัง — คลิกนอกกรอบไม่ปิดหน้าต่าง (ผู้ใช้สั่ง 21 ต.ค. 2026)
         <div className="modal-backdrop">
             <div className="modal wide" onClick={e => e.stopPropagation()}>
                 <div className="modal-head">
-                    <h3>{isEdit ? 'แก้ไขแคมเปญ' : 'สร้างแคมเปญใหม่'}</h3>
+                    <h3>{isEdit ? (focus !== null ? `แก้ไขกลุ่มที่ ${focus + 1}` : 'แก้ไขแคมเปญ') : 'สร้างแคมเปญใหม่'}</h3>
                     <button type="button" className="modal-x" onClick={onClose} disabled={saving}
                         title={isEdit ? 'ปิด (ไม่บันทึกที่แก้)' : 'ปิด — ข้อมูลที่กรอกเก็บไว้ให้ กดสร้างใหม่จะกลับมา'}>×</button>
                 </div>
@@ -574,7 +604,14 @@ export default function ProjectForm({ editing, onClose, onSaved }) {
                     </div>
                 )}
                 {error && <div className="alert-error">{error}</div>}
+                {focus !== null && (
+                    <div className="pf-focus-bar" role="status">
+                        <span>แคมเปญ <b>{form.name || editing.name}</b> · แก้เฉพาะกลุ่มที่ {focus + 1}{hiddenChanges.length ? '' : ' — ส่วนอื่นของแคมเปญไม่เปลี่ยน'}</span>
+                        <button type="button" className="btn-ghost" onClick={showWholeCampaign}>แสดงทั้งแคมเปญ</button>
+                    </div>
+                )}
                 <form onSubmit={handleSubmit}>
+                    {focus === null && <>
                     {/* ทีมใช้บัญชีเดียวร่วมกัน ระบบจึงบันทึกได้แค่ "System Admin" ต้องเลือกชื่อจริงเอง
                         19 ต.ค. 2026: ช่องนี้เดิมคือ Project Creator → เปลี่ยนเป็น Project Owner (ช่อง Owner เดิมด้านล่างเอาออกแล้ว)
                         เก็บที่ owner = ที่หน้าแคมเปญ / Influencer List / การ์ดแคมเปญโชว์เป็น Project Owner */}
@@ -602,7 +639,8 @@ export default function ProjectForm({ editing, onClose, onSaved }) {
 
                     <div className="field">
                         <label>ชื่อแคมเปญ *</label>
-                        <input value={form.name} onChange={e => update('name', e.target.value)} required autoFocus />
+                        {/* เปิดมาจากการ์ดกลุ่มแล้วกด "แสดงทั้งแคมเปญ" = ไม่ดึงโฟกัส/เลื่อนกลับขึ้นบน (เลื่อนไปที่กลุ่มเดิมแทน) */}
+                        <input value={form.name} onChange={e => update('name', e.target.value)} required autoFocus={focusGroup === null} />
                     </div>
 
                     <div className="field">
@@ -632,17 +670,20 @@ export default function ProjectForm({ editing, onClose, onSaved }) {
                         </div>
                     </div>
 
+                    </>}
                     {/* สินค้า & กลุ่มโฆษณา — Platform ชั้นบน (มีบรีฟหลักต่อ Platform) */}
                     <div className="field">
-                        <label>สินค้า &amp; กลุ่มโฆษณา <span className="dash-section-sub">กด “เพิ่มกลุ่มสินค้า” แล้วเลือก Platform ในหัวกลุ่ม เพิ่มได้หลายกลุ่ม</span></label>
+                        <label>สินค้า &amp; กลุ่มโฆษณา {focus === null && <span className="dash-section-sub">กด “เพิ่มกลุ่มสินค้า” แล้วเลือก Platform ในหัวกลุ่ม เพิ่มได้หลายกลุ่ม</span>}</label>
                         <div className="adgroup-editor">
                             {adGroups.length === 0 && (
                                 <p className="dash-section-sub" style={{ padding: '4px 2px' }}>ยังไม่มีกลุ่มสินค้า — กดปุ่มด้านล่างเพื่อเริ่ม</p>
                             )}
                             {adGroups.map((g, i) => {
                                 // Target ย้ายไปอยู่ในบล็อกของแต่ละ Platform แล้ว ระดับกลุ่มไม่ต้องคิดอะไร
+                                // โหมดกลุ่มเดียว = แสดงเฉพาะกลุ่มที่กดมา (กลุ่มอื่นยังอยู่ใน state บันทึกไปตามเดิม)
+                                if (focus !== null && i !== focus) return null;
                                 return (
-                                <div className="adgroup-block" key={g.key || i}>
+                                <div className="adgroup-block" key={g.key || i} ref={el => { groupEls.current[i] = el; }}>
                                     <div className="adgroup-head">
                                         <span className="adgroup-no">กลุ่มที่ {i + 1}</span>
                                         <div className={'adgroup-platform' + (g.platform ? '' : ' empty')}>
@@ -651,10 +692,10 @@ export default function ProjectForm({ editing, onClose, onSaved }) {
                                                 placeholder="— เลือก Platform —" itemName="Platform" />
                                         </div>
                                         {/* ใส่ได้หลาย Concept — กด Enter ขึ้นบรรทัดใหม่ ช่องยืดสูงให้เอง */}
-                                        <AutoTextarea className="adgroup-concept" value={g.concept}
+                                        <AutoTextarea className="adgroup-concept" value={g.concept} autoFocus={focus !== null && i === focus}
                                             placeholder={(isSplitConcept(g) ? 'Concept หลักของกลุ่ม...' : 'Concept ของกลุ่ม...') + ' (Enter = เพิ่มอีกคอนเซปต์)'}
                                             onChange={e => setGroupField(i, 'concept', e.target.value)} />
-                                        <button type="button" className="adgroup-rm" title="ลบกลุ่ม" onClick={() => removeGroup(i)}>×</button>
+                                        {focus === null && <button type="button" className="adgroup-rm" title="ลบกลุ่ม" onClick={() => removeGroup(i)}>×</button>}
                                     </div>
 
 
@@ -1149,14 +1190,16 @@ export default function ProjectForm({ editing, onClose, onSaved }) {
                                 </div>
                                 );
                             })}
-                            <button type="button" className="adgroup-add" onClick={addGroup}>
-                                <Icon name="plus" size={15} /> เพิ่มกลุ่มสินค้า
-                            </button>
+                            {focus === null && (
+                                <button type="button" className="adgroup-add" onClick={addGroup}>
+                                    <Icon name="plus" size={15} /> เพิ่มกลุ่มสินค้า
+                                </button>
+                            )}
                         </div>
                     </div>
 
                     {/* ช่อง Project Owner เดิมตรงนี้เอาออกแล้ว (ผู้ใช้สั่ง 19 ต.ค. 2026) — ย้ายไปใช้ช่องบนสุดแทน (เดิม Project Creator) */}
-                    <div className="field-row">
+                    {focus === null && <div className="field-row">
                         <div className="field">
                             <label>Period (Start)</label>
                             <DatePicker value={form.start_date} onChange={v => update('start_date', v)} />
@@ -1165,13 +1208,25 @@ export default function ProjectForm({ editing, onClose, onSaved }) {
                             <label>Period (End)</label>
                             <DatePicker value={form.end_date} onChange={v => update('end_date', v)} />
                         </div>
-                    </div>
+                    </div>}
 
                     {!isEdit && missing.length > 0 && (
                         <div className="form-missing-hint">⚠️ กรุณากรอกให้ครบก่อนบันทึก: {missing.join(' · ')}</div>
                     )}
-                    {isEdit && editProblems.length > 0 && (
-                        <div className="form-missing-hint">⚠️ กรุณาแก้ให้ถูกต้องก่อนบันทึก: {editProblems.join(' · ')}</div>
+                    {isEdit && ownProblems.length > 0 && (
+                        <div className="form-missing-hint">⚠️ กรุณาแก้ให้ถูกต้องก่อนบันทึก: {ownProblems.join(' · ')}</div>
+                    )}
+                    {isEdit && focus !== null && otherProblems > 0 && (
+                        <div className="form-missing-hint pf-focus-other">
+                            <span>⚠️ กลุ่มอื่นในแคมเปญนี้ยังมี {otherProblems} จุดที่ต้องแก้ก่อนบันทึก</span>
+                            <button type="button" className="btn-ghost" onClick={showWholeCampaign}>แสดงทั้งแคมเปญ</button>
+                        </div>
+                    )}
+                    {isEdit && focus !== null && hiddenChanges.length > 0 && (
+                        <div className="form-missing-hint pf-focus-other pf-hidden-changes">
+                            <span>⚠️ บันทึกแล้วกลุ่มอื่นจะเปลี่ยนด้วย: {hiddenChanges.join(' · ')}</span>
+                            <button type="button" className="btn-ghost" onClick={showWholeCampaign}>แสดงทั้งแคมเปญ</button>
+                        </div>
                     )}
                     <div className="modal-actions">
                         {!isEdit && <span className="form-draft-hint">ปิดได้ ข้อมูลที่กรอกเก็บไว้ให้ — กดสร้างแคมเปญใหม่จะกลับมา</span>}
