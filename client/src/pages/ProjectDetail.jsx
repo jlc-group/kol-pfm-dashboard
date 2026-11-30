@@ -28,6 +28,7 @@ import ProductFilter from '../components/ProductFilter.jsx';
 import { knownProductCodes, matchProducts, productFilterOptions, pickProduct } from '../data/productFilter.js';
 import { NO_GROUP, groupKeySet, matchGroup, normalizeGroupSel, groupFilterOptions } from '../data/groupFilter.js';
 import { stampAtFor } from '../data/stamp.js';
+import { normalizeAdsQuery, matchAccountSearch } from '../data/adsSearch.js';
 import StageCards from '../components/StageCards.jsx';
 import FeeInput from '../components/FeeInput.jsx';
 import DivideFeesModal, { feeOf, personKeyOf, feeBudgetFor, feeEligible, locksOnFee } from '../components/DivideFeesModal.jsx';
@@ -467,6 +468,8 @@ export default function ProjectDetail() {
     const [listProducts, setListProducts] = useState([]);
     // กรองรายชื่อตามกลุ่มสินค้า — เลือกได้ทีละกลุ่ม ('__none' = คนที่ไม่อยู่กลุ่มไหน) แบบเดียวกับแถบกลุ่มในแท็บ On Process
     const [listGroup, setListGroup] = useState('all');
+    // ช่องค้นหาชื่อ Account (30 พ.ย. 2026) — กรองทั้งคน ใช้ร่วมกับตัวกรองอื่นได้
+    const [listSearch, setListSearch] = useState('');
     // หน้าต่างหาร/ล้างค่าตัวของกลุ่ม { key, gi, mode: 'divide' | 'clear' }
     const [feeModal, setFeeModal] = useState(null);
     const [badges, setBadges] = useState({ listNew: false, processNew: false });
@@ -475,7 +478,7 @@ export default function ProjectDetail() {
     // ถ้าไม่ล้าง ตัวกรองที่มองไม่เห็นจะซ่อนกลุ่ม/นับเฉพาะ Platform ที่เคยกดไว้ และไม่มีปุ่มให้กดคืน
     useEffect(() => {
         if (submissions.length > 0) return;
-        setListPlat('all'); setListCtype('all'); setFeeOnly(false); setListProducts([]); setListGroup('all');
+        setListPlat('all'); setListCtype('all'); setFeeOnly(false); setListProducts([]); setListGroup('all'); setListSearch('');
     }, [submissions.length]);
 
     function load() {
@@ -829,11 +832,21 @@ export default function ProjectDetail() {
     // ชิปไหนไม่มีให้กดแล้ว (หรือแถบไม่ขึ้นเลย) ต้องถอยเป็น "ทั้งหมด" ตอน render ทันที
     // ห้ามมีตัวกรองทำงานอยู่เงียบ ๆ โดยไม่มีชิปไหนติด
     const curGroup = normalizeGroupSel(listGroup, groupOpts);
+    // ค้นหาชื่อ Account — ทั้งคน (คนเดียวหลายคลิป เจอคลิปไหนก็เห็นครบทุกคลิป เหมือนตัวกรองสินค้า)
+    const searchQ = normalizeAdsQuery(listSearch);
+    const searchKeys = searchQ ? new Set(submissions.filter(s => matchAccountSearch(s, listSearch)).map(personKeyOf)) : null;
     const matchListFilter = s => matchScope(s) && matchGroup(s, curGroup, groupKeys)
         && (!feeOnly || feeMissingKeys.has(personKeyOf(s)))
-        && (!productKeys || productKeys.has(personKeyOf(s)));
+        && (!productKeys || productKeys.has(personKeyOf(s)))
+        && (!searchKeys || searchKeys.has(personKeyOf(s)));
+    const searchHits = searchQ ? countPeople(submissions.filter(matchListFilter)) : 0;
+    // ค้นเจอในแคมเปญแต่ตัวกรองอื่น (กลุ่ม / แพลตฟอร์ม / สินค้า / ยังไม่ใส่ค่าตัว) ซ่อนอยู่ — จำนวนคน
+    const searchHiddenByOthers = searchQ && searchHits === 0 ? countPeople(submissions.filter(s => searchKeys.has(personKeyOf(s)))) : 0;
     // ข้อความตอนไม่มีรายชื่อ — บอกให้ชัดว่าหายเพราะตัวกรอง
-    const emptyText = where => (feeOnly ? `ไม่มีคนที่ยังไม่ใส่ค่าตัว${where}`
+    const emptyText = where => (searchQ ? (searchHiddenByOthers && !where
+            ? `มี Account "${listSearch.trim()}" ${searchHiddenByOthers} คน แต่ถูกซ่อนตามตัวกรองอื่นที่เลือกอยู่`
+            : `ไม่พบ Account "${listSearch.trim()}"${where ? ' ' + where : ''}`)
+        : feeOnly ? `ไม่มีคนที่ยังไม่ใส่ค่าตัว${where}`
         : listProducts.length ? `ไม่มีรายชื่อของสินค้าที่เลือก${where}` : `ยังไม่มีรายชื่อ${where}`);
 
     // แถวในตารางรายชื่อ KOL (action ต่างกันตามกลุ่ม)
@@ -1649,9 +1662,21 @@ export default function ProjectDetail() {
                 <ProductFilter options={productFilterOptions(submissions.filter(matchScope), knownCodes, countPeople)}
                     value={listProducts} onChange={setListProducts} total={countPeople(submissions.filter(matchScope))} />
             )}
-            {/* ตัวกรองคนที่ยังไม่ใส่ค่าตัว — แถวของตัวเอง โชว์ตลอด ใช้ร่วมกับตัวกรอง Platform / Content Type ด้านบนได้ */}
+            {/* ตัวกรองคนที่ยังไม่ใส่ค่าตัว — แถวของตัวเอง โชว์ตลอด ใช้ร่วมกับตัวกรอง Platform / Content Type ด้านบนได้
+                ช่องค้นหาชื่อ Account อยู่แถวเดียวกัน (30 พ.ย. 2026) — หน้าตาเดียวกับช่องค้นหาหน้า Ads (.ka-search) */}
             {subTab === 'list' && submissions.length > 0 && (
                 <div className="proc-platfilter fee-filter-row">
+                    <div className="ka-search list-search">
+                        <Icon name="search" size={15} />
+                        <input type="search" value={listSearch} onChange={e => setListSearch(e.target.value)}
+                            aria-label="ค้นหาชื่อ Account" placeholder="ค้นหาชื่อ Account..." />
+                        {listSearch && (
+                            <button type="button" className="ka-search-x" onClick={() => setListSearch('')} title="ล้างคำค้นหา" aria-label="ล้างคำค้นหา">✕</button>
+                        )}
+                    </div>
+                    {searchQ && <span className={'fee-filter-hint list-search-hint' + (searchHits ? '' : ' none')} role="status">
+                        พบ {searchHits} คน{searchHiddenByOthers > 0 && ` · อีก ${searchHiddenByOthers} คนถูกซ่อนตามตัวกรองอื่น`}
+                    </span>}
                     <button type="button" aria-pressed={feeOnly}
                         className={'proc-plat-chip fee-filter-chip' + (feeOnly ? ' on' : '') + (feeMissingCount > 0 ? ' has' : '')}
                         onClick={() => setFeeOnly(v => !v)}>
@@ -1672,13 +1697,19 @@ export default function ProjectDetail() {
                             if (curGroup === 'all' && listPlat !== 'all' && !groupPlatforms(g).includes(listPlat)
                                 && !submissions.some(s => s.group_key === g.key && matchScope(s))) return null;
                             const gsubs = submissions.filter(s => s.group_key === g.key && matchListFilter(s));
+                            // ค้นหาชื่ออยู่ = ซ่อนการ์ดกลุ่มที่ไม่มีคนที่ค้นเจอ (เลือกดูกลุ่มนั้นอยู่ยังโชว์การ์ด พร้อมบอกว่าซ่อนเพราะตัวกรอง)
+                            // ซ่อนด้วย hidden ไม่ถอดการ์ดออก — แถว "+ เพิ่มรายชื่อ" ที่พิมพ์ค้างไว้ (เก็บใน TeamAddRows) ต้องไม่หายตอนพิมพ์ค้น (ผลรีวิว)
+                            const hideBySearch = !!searchQ && curGroup === 'all' && gsubs.length === 0;
                             return (
-                                <div className="kol-group-card agency-card ag-group" key={g.key || gi}>
+                                <div className="kol-group-card agency-card ag-group" key={g.key || gi} hidden={hideBySearch}>
                                     {teamGroupHead(g, gi)}
                                     {cellBlocks(g, gsubs)}
                                 </div>
                             );
                         })}
+                        {searchQ && curGroup === 'all' && searchHits === 0 && (
+                            <div className="proc-group-empty">{emptyText('')}</div>
+                        )}
                         {(() => {
                             const gkeys = new Set(project.ad_groups.map(g => g.key));
                             const ung = submissions.filter(s => (!s.group_key || !gkeys.has(s.group_key)) && matchListFilter(s));
@@ -1698,7 +1729,7 @@ export default function ProjectDetail() {
                     <div className="panel"><p className="empty" style={{ padding: '10px 0' }}>ยังไม่มีรายชื่อจาก Agency — กด "สร้างลิงก์ให้ Agency" แล้วส่งลิงก์ให้เอเจนซี่กรอก</p></div>
                 ) : (
                     /* ไม่มีกลุ่มสินค้า → รวมทั้งหมด */
-                    ((feeOnly || listProducts.length > 0) && !submissions.some(matchListFilter))
+                    ((feeOnly || listProducts.length > 0 || searchQ) && !submissions.some(matchListFilter))
                         ? <div className="proc-group-empty">{emptyText('')}</div>
                         : statusBlocks(submissions.filter(matchListFilter))
                 )

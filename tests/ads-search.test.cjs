@@ -50,3 +50,19 @@ test('ไม่ค้นแบรนด์ / Platform (มีปุ่มกร�
     assert.equal(s.matchAdsSearch({ account_name: 'a', brand: 'Beauterry', platform: 'TikTok' }, 'beauterry'), false);
     assert.equal(s.matchAdsSearch({ account_name: 'a', brand: 'Beauterry', platform: 'TikTok' }, 'tiktok'), false);
 });
+
+test('matchAccountSearch (ช่องค้นหาชื่อ Account แท็บรายชื่อ KOL · 30 พ.ย. 2026): ค้นแค่ชื่อ Account · ไม่สนตัวพิมพ์ · ตัด @ · ว่าง = ทุกแถว', () => {
+    const rows = [
+        { id: 1, account_name: '@Cherry.SMTT', link_account: 'https://www.tiktok.com/@cherrysmtt', agency: 'Mesaran' },
+        { id: 2, account_name: 'น้องแพรว รีวิว', link_account: 'https://www.facebook.com/praew', agency: 'Mesaran' },
+        { id: 3, account_name: null, link_account: 'https://www.tiktok.com/@x' }
+    ];
+    const hit = q => rows.filter(r => s.matchAccountSearch(r, q)).map(r => r.id);
+    for (const q of ['', '  ', undefined, null, '@']) assert.deepEqual(hit(q), [1, 2, 3], JSON.stringify(q));
+    assert.deepEqual(hit('cherry'), [1]);
+    assert.deepEqual(hit('@CHERRY.smtt'), [1], 'ไม่สนตัวพิมพ์ · ตัด @ ของคำค้น');
+    assert.deepEqual(hit(' แพรว '), [2], 'ภาษาไทย · ตัดช่องว่างหัวท้าย');
+    assert.deepEqual(hit('tiktok'), [], 'ไม่ค้นลิงก์ช่อง');
+    assert.deepEqual(hit('mesaran'), [], 'ไม่ค้นชื่อเอเจนซี่');
+    assert.equal(s.matchAccountSearch(null, 'a'), false);
+});
