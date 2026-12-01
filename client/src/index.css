@@ -218,6 +218,10 @@ a { text-decoration: none; color: inherit; }
     color: var(--muted); font-weight: 600; cursor: pointer;
 }
 .btn-ghost:hover { border-color: var(--mint); color: var(--mint); }
+/* ปุ่มสร้าง (หน้าแคมเปญ) สีน้ำเงิน — แยกจากแท็บที่เลือกอยู่ซึ่งเป็นสีเขียว (ผู้ใช้สั่ง 1 ธ.ค. 2026) */
+.btn-primary.btn-create { background: linear-gradient(135deg, #3b82f6, #2563eb); box-shadow: 0 6px 16px rgba(37, 99, 235, 0.28); }
+.btn-primary.btn-create:hover { background: linear-gradient(135deg, #2563eb, #1d4ed8); }
+.btn-primary.btn-create:focus-visible { outline: 2px solid #1d4ed8; outline-offset: 2px; }
 .icon-btn {
     width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--border); background: #fff;
     display: grid; place-items: center; cursor: pointer; color: var(--muted);

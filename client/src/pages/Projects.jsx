@@ -249,11 +249,11 @@ export default function Projects() {
 
             {/* ฟิลเตอร์ตามแบรนด์ (dropdown) + ปุ่มสร้าง (ซ้ายสุด) */}
             <div className="brand-filter">
-                {/* ปุ่มของแท็บที่เปิดอยู่เป็นปุ่มหลัก อีกอันเป็นปุ่มรอง */}
-                <button className={view === 'kol' ? 'btn-primary' : 'btn-ghost'} style={{ marginRight: 6 }} onClick={() => setShowForm(true)}>
+                {/* ปุ่มของแท็บที่เปิดอยู่เป็นปุ่มหลัก อีกอันเป็นปุ่มรอง · ปุ่มหลักสีน้ำเงิน (btn-create) ไม่ให้เหมือนแท็บสีเขียว — ผู้ใช้สั่ง 1 ธ.ค. 2026 */}
+                <button className={view === 'kol' ? 'btn-primary btn-create' : 'btn-ghost'} style={{ marginRight: 6 }} onClick={() => setShowForm(true)}>
                     <Icon name="plus" size={17} /> สร้างแคมเปญ KOL
                 </button>
-                <button className={view === 'solo' ? 'btn-primary' : 'btn-ghost'} style={{ marginRight: 6 }} onClick={() => setShowSolo(true)}>
+                <button className={view === 'solo' ? 'btn-primary btn-create' : 'btn-ghost'} style={{ marginRight: 6 }} onClick={() => setShowSolo(true)}>
                     <Icon name="plus" size={17} /> เพิ่ม KOL รายคน
                 </button>
                 <span className="brand-filter-label">แบรนด์</span>
@@ -276,7 +276,7 @@ export default function Projects() {
                 <div className="panel empty-state">
                     <div className="empty-emoji">🔍</div>
                     <p>{hasFilter ? 'ไม่พบ Project ตามเงื่อนไขที่เลือก — ลองปรับคำค้นหา แบรนด์ ปี หรือเดือน' : 'ยังไม่มี Project — เริ่มสร้าง Project แรกของทีมได้เลย'}</p>
-                    <button className="btn-primary" onClick={() => setShowForm(true)}>
+                    <button className="btn-primary btn-create" onClick={() => setShowForm(true)}>
                         <Icon name="plus" size={17} /> สร้างแคมเปญ
                     </button>
                 </div>

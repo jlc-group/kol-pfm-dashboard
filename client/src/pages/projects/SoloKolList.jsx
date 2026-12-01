@@ -74,7 +74,7 @@ export default function SoloKolList({ list, onOpen, onAdd, freshId, filtered }) 
             <div className="panel empty-state">
                 <div className="empty-emoji">🙋</div>
                 <p>{filtered ? 'ไม่พบ KOL รายคนตามเงื่อนไขที่เลือก — ลองปรับคำค้นหา แบรนด์ ปี หรือเดือน' : 'ยังไม่มี KOL รายคน — จ้าง KOL เดี่ยวได้เลยโดยไม่ต้องสร้างแคมเปญ'}</p>
-                <button className="btn-primary" onClick={onAdd}><Icon name="plus" size={17} /> เพิ่ม KOL รายคน</button>
+                <button className="btn-primary btn-create" onClick={onAdd}><Icon name="plus" size={17} /> เพิ่ม KOL รายคน</button>
             </div>
         );
     }
