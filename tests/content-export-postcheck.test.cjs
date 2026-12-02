@@ -23,9 +23,10 @@ const feedSql = () => SQL.find(q => /FROM submissions s/.test(q.text));
 test('ไม่ส่งคลิปที่รอตรวจโพสต์ (pending / returned) — ส่งรายการเดียวกับ postCheckWaiting ของหน้า Ads เป็นพารามิเตอร์', async () => {
     await contentExport.listCandidates({ brand: 'Beauterry', limit: 10 });
     const q = feedSql();
-    assert.match(q.text, /\(s\.post_check IS NULL OR NOT \(s\.post_check = ANY\(\$4::text\[\]\)\)\)/);
-    assert.deepEqual(q.params, ['Beauterry', 'ยังไม่ยิง', 10, ['pending', 'returned']]);
-    assert.deepEqual(q.params[3], logic.POST_CHECK_WAITING);
+    // 2 ธ.ค. 2026: ไม่มี LIMIT ใน SQL แล้ว (ตัดจำนวนหลังกรองคลิปติดตะกร้า — tests/content-export-cart.test.cjs) → พารามิเตอร์เลื่อนขึ้น
+    assert.match(q.text, /\(s\.post_check IS NULL OR NOT \(s\.post_check = ANY\(\$3::text\[\]\)\)\)/);
+    assert.deepEqual(q.params, ['Beauterry', 'ยังไม่ยิง', ['pending', 'returned']]);
+    assert.deepEqual(q.params[2], logic.POST_CHECK_WAITING);
     for (const s of ['pending', 'returned']) assert.equal(logic.postCheckWaiting({ post_check: s }), true);
     for (const s of [null, 'ok', 'changed']) assert.equal(logic.postCheckWaiting({ post_check: s }), false, 'ยืนยันแล้ว / แก้หลังยิง / ไม่มีการตรวจ = ส่งตามเดิม');
 });
@@ -34,10 +35,10 @@ test('updated_since: นับเวลาตรวจโพสต์ด้ว�
     await contentExport.listCandidates({ brand: 'Jernis', limit: 5, updatedSince: '2026-11-10T00:00:00.000Z' });
     const q = feedSql();
     const changed = 'GREATEST(COALESCE(s.updated_at, s.submitted_at), s.post_check_at)';
-    assert.ok(q.text.includes(`${changed} > $5`), 'ตัวกรอง updated_since');
+    assert.ok(q.text.includes(`${changed} > $4`), 'ตัวกรอง updated_since');
     assert.ok(q.text.includes(`${changed} AS updated_at`), 'updated_at ที่ส่งออก (ระบบปลายทางใช้เป็นจุดเริ่มรอบหน้า)');
     assert.ok(q.text.includes(`ORDER BY BTRIM(s.id_post), ${changed} DESC`), 'แถวล่าสุดต่อ ID Post');
-    assert.deepEqual(q.params, ['Jernis', 'ยังไม่ยิง', 5, ['pending', 'returned'], '2026-11-10T00:00:00.000Z']);
+    assert.deepEqual(q.params, ['Jernis', 'ยังไม่ยิง', ['pending', 'returned'], '2026-11-10T00:00:00.000Z']);
 });
 
 test('แถวที่ได้จากฐานส่งออกรูปเดิม (post_check / updated_at ตามที่ฐานคืน)', async () => {

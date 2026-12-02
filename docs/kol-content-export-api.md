@@ -35,6 +35,7 @@ different brand:
 - `platform ILIKE 'tiktok%'`
 - `ad_status = 'ยังไม่ยิง'`
 - not a clip whose campaign group is set to "no Gencode" (`ad_groups[].no_gencode = true`) while the clip still has no Gencode — those clips need no ads and sit in the Ads page tab "ไม่ต้องยิงแอด / ไม่ใช้ Gencode" (5 Oct 2026)
+- not a clip with the TikTok shopping cart (ติดตะกร้า) — the team runs those ads itself from the Ads page tab "C-ADS" (2 Dec 2026). Cart = the clip's own setting (`submissions.cart`) first, otherwise the campaign group's Content Type set (`logic.effectiveCart`, same rule as the Ads page). This filter runs in the server code, so `limit` is applied after it: a page is never emptied by cart clips
 - numeric, non-empty `id_post`
 
 ## Response
