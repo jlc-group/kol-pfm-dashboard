@@ -106,11 +106,17 @@ const app = require('../server/src/app');
             row.ad_status_shown = row.ad_spend > 0 || row.ad_status === 'ยิงแล้ว' ? 'ยิงแล้ว' : 'ยังไม่ยิง';
             return {...row};
         };
-        store.ads.list = async () => ({
-            summary: { total_posts: 93, done_count: 1, pending_count: 92,
-                total_spend: 1234.56, total_reach: 0, cpm: 0, by_brand: [] },
-            rows: adFixtures.map(r => ({...r}))
-        });
+        // 2 ธ.ค. 2026: การ์ดแท็บต้องยิงอ่าน summary_ads (แท็บ C-ADS = summary_cads) · summary คงความหมายเดิมไว้ให้หน้าเว็บรุ่นก่อน
+        // แถวในชุดนี้ไม่มีคลิปติดตะกร้า → summary_ads เท่ากับ summary · C-ADS ว่าง
+        store.ads.list = async () => {
+            const summary = { total_posts: 93, done_count: 1, pending_count: 92,
+                total_spend: 1234.56, total_reach: 0, cpm: 0, by_brand: [] };
+            return {
+                summary, summary_ads: { ...summary },
+                summary_cads: { total_posts: 0, done_count: 0, pending_count: 0, total_spend: 0, total_reach: 0, cpm: 0, by_brand: [] },
+                rows: adFixtures.map(r => ({...r}))
+            };
+        };
         await page.setViewportSize({ width: 1200, height: 711 });
         // Common ad blockers hide elements named ads-row. The data row must
         // remain visible even when that browser-side cosmetic rule is present.

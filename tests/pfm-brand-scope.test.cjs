@@ -224,7 +224,8 @@ test('หน้า KOL Analytics (kols.analytics) ส่งเหตุ no_pfm_b
 test('PUT /api/ads/:id ตัดสินด้วยแบรนด์ของแคมเปญ (ctx.brand) · หน้าเว็บใช้ status_auto ที่ server ส่งมา (มีสำรองสำหรับ server รุ่นก่อน)', () => {
     const route = fs.readFileSync(path.join(SRC, 'routes/ads.js'), 'utf8');
     assert.ok(route.includes('pfmManagedSpend(ctx.submission, ctx.brand)'));
-    assert.ok(route.includes('adStatusAuto(ctx.submission, ctx.brand)'));
+    // 2 ธ.ค. 2026: ล็อกด้วย adStatusLocked (= adStatusAuto ที่ไม่ได้ติดตะกร้า · แท็บ C-ADS) — ยังตัดสินด้วยแบรนด์ของแคมเปญ
+    assert.ok(route.includes('adStatusLocked(ctx.submission, ctx.brand, ctx.cart)'));
     const page = fs.readFileSync(path.join(__dirname, '../client/src/pages/Ads.jsx'), 'utf8');
     assert.ok(page.includes("const adStatusAuto = row => (typeof row.status_auto === 'boolean' ? row.status_auto : /^\\s*tiktok/i.test(String(row.platform || '')));"));
     const stamp = fs.readFileSync(path.join(__dirname, '../client/src/data/stamp.js'), 'utf8');

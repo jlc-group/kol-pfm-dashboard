@@ -1582,6 +1582,8 @@ a.ads-thumb:focus-visible { outline: 2px solid var(--mint-dark); outline-offset:
 @media (max-width: 600px) { .ads-tabs .ads-tab-long { display: none; } .ads-tabs .ads-tab-short { display: inline; } }
 .ads-other-tab { margin: 6px auto 0; display: block; }
 .ads-noad-note { margin: 0 0 14px; padding: 10px 14px; border-radius: 12px; background: #f1f5f9; color: #475569; font-size: 13px; line-height: 1.6; }
+/* แท็บ C-ADS (คลิปติดตะกร้า · 2 ธ.ค. 2026) — โทนส้มเดียวกับป้ายติดตะกร้า */
+.ads-noad-note.ads-cads-note { background: #fff7ed; color: #9a3412; border: 1px solid #fed7aa; }
 .ads-status.auto.noad { background: #f8fafc; color: #64748b; border-style: dashed; }
 .ads-cpm { display: flex; align-items: center; gap: 6px; font-weight: 700; color: var(--mint-dark); }
 .agency-entry { border: 1px solid var(--border); border-radius: 12px; padding: 14px 16px 4px; margin-bottom: 12px; background: #fafdfb; }
@@ -4063,6 +4065,8 @@ button { color: inherit; }
 /* แท็บรายชื่อ KOL / On Process หน้าแคมเปญ + หน้าเอเจนซี่ (8 ต.ค. 2026) — จอแคบ 2 แท็บแบ่งแถวกันพอดีจอ ไม่ต้องเลื่อนหาแท็บที่ 2 */
 @media (max-width: 600px) {
     .hub-tabs.pd-tabs button, .hub-tabs.ag-tabs button { flex: 1 1 0; min-width: 0; white-space: normal; justify-content: center; flex-wrap: wrap; row-gap: 4px; padding: 9px 10px; text-align: center; }
+    /* หน้า Ads 3 แท็บ (C-ADS · 2 ธ.ค. 2026) — จอแคบขึ้นบรรทัดใหม่ เห็นครบทุกแท็บ ไม่ต้องเลื่อนข้างหา (แถบเลื่อนซ่อนอยู่) */
+    .hub-tabs.ads-tabs { flex-wrap: wrap; overflow-x: visible; row-gap: 8px; }
 }
 .hub-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
 .hub-toolbar .ka-search { flex: 1 1 260px; max-width: 420px; }

@@ -7,7 +7,7 @@ const wxThumbs = require('../services/weboostxThumbs');
 const { authenticate } = require('../middleware/auth');
 const { allowedBrands, canSeeBrand, canSeeCostMetrics } = require('../data/roles');
 const { displayName } = require('../data/userNames');   // ชื่อคนบันทึก = ชื่อที่แสดงก่อน (เจ้าของบัญชีตั้งเองได้ 28 ต.ค. 2026)
-const { cleanFee, pfmManagedSpend, postCheckWaiting, adStatusAuto } = require('../store/logic');
+const { cleanFee, pfmManagedSpend, postCheckWaiting, adStatusLocked } = require('../store/logic');
 const { getOrganicMetricStatus } = require('../services/beauterryPfmSync');
 const wxSync = require('../services/weboostxPfmSync');
 const wxPosts = require('../services/weboostxPosts');
@@ -22,12 +22,13 @@ function maskCost(data, user) {
         r.ad_spend = null; r.cpm = null; r.content_cpm = null; r.content_cpe = null;
         if (r.perf_stamp) r.perf_stamp = { ...r.perf_stamp, ad_spend: null, cpm: null, cpe: null, total_cost: null };
     });
-    if (data.summary) {
-        const s = data.summary;
+    // summary (ความหมายเดิม) · summary_ads = แท็บต้องยิงแอด · summary_cads = แท็บ C-ADS (2 ธ.ค. 2026) — ปิดต้นทุนทุกก้อน
+    [data.summary, data.summary_ads, data.summary_cads].forEach(s => {
+        if (!s) return;
         s.total_spend = null; s.cpm = null; s.cpe = null;
         (s.by_brand || []).forEach(b => { b.spend = null; b.cpm = null; });
         (s.by_month || []).forEach(m => { m.spend = null; m.cpm = null; });
-    }
+    });
     return data;
 }
 
@@ -234,7 +235,8 @@ router.put('/:subId', async (req, res, next) => {
         }
         // TikTok: สถานะมาจาก PFM อัตโนมัติ — กดเองไม่ได้ทั้งสองทาง (หน้าเว็บที่เปิดค้างรุ่นก่อน / เรียก API ตรง ก็ไม่ผ่าน)
         // เฉพาะแบรนด์ที่ต่อ PFM แล้ว — TikTok ของแบรนด์อื่นกดเองได้ (6 ต.ค. 2026)
-        if (ad_status !== undefined && adStatusAuto(ctx.submission, ctx.brand)) {
+        // คลิปติดตะกร้า (แท็บ C-ADS · ctx.cart) ทีมยิงเองแล้วกดเองได้ (2 ธ.ค. 2026 · logic.adStatusLocked)
+        if (ad_status !== undefined && adStatusLocked(ctx.submission, ctx.brand, ctx.cart)) {
             return res.status(409).json({ status: 'error', message: 'โพสต์ TikTok ยิงแอดผ่านระบบ PFM — สถานะยิงแล้วขึ้นเองอัตโนมัติ กดเองไม่ได้' });
         }
         // หน้า Ads ที่เปิดค้างไว้: เอเจนซี่เพิ่งแก้ข้อมูลโพสต์ แถวนี้รอทีมตรวจ (ออกจากหน้า Ads แล้ว) — ห้ามกดยิงแล้วด้วยข้อมูลเก่า
@@ -263,7 +265,7 @@ router.put('/:subId', async (req, res, next) => {
             await store.activity.log({
                 user_id: req.user.id, team_id: ctx.team_id ?? req.user.team_id, action: 'ad',
                 project_id: ctx.project_id, project_name: ctx.project_name,
-                summary: `อัปเดตแอด: ${ctx.account_name}` + (ad_status ? ` (${ad_status})` : '')
+                summary: `อัปเดตแอด: ${ctx.account_name}` + (ad_status ? ` (${ad_status}${ctx.cart === true ? ' · C-ADS' : ''})` : '')
             });
         } catch { /* เงียบไว้ */ }
 

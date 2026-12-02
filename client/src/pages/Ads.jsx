@@ -22,6 +22,7 @@ import { sortByPfm } from '../data/pfmSort.js';
 import { sortByDayLeft, gencodeExpireDate } from '../data/dayLeft.js';
 import DayLeft from '../components/DayLeft.jsx';
 import CartTag from '../components/CartTag.jsx';
+import { adsTabOf, cleanAdsTab, ADS_TABS, ADS_TAB_LABEL } from '../data/adsTabs.js';
 
 // ตัวกรองติดตะกร้า (TikTok · 11 พ.ย. 2026) — 'yes' ติด / 'no' ไม่ติด / 'none' TikTok ที่แคมเปญยังไม่เลือก · Platform อื่น = null (ไม่อยู่ในตัวเลือกไหน)
 const CART_OPTS = [['yes', '🛒 ติดตะกร้า'], ['no', 'ไม่ติดตะกร้า'], ['none', 'TikTok ที่ยังไม่ระบุ']];
@@ -234,12 +235,16 @@ function CopyCode({ value, empty = '—', none = false, full = false, label = '�
 // TikTok ของแบรนด์อื่น (เช่น Jula's Herb) กดยิงแล้วเองได้แบบ Facebook / Instagram
 // server รุ่นก่อน (ยังไม่รีสตาร์ต) ไม่ส่ง status_auto → ถือว่า TikTok ทุกแถวเป็นของ PFM แบบเดิม (server รุ่นนั้นก็ปฏิเสธการกดอยู่แล้ว)
 const adStatusAuto = row => (typeof row.status_auto === 'boolean' ? row.status_auto : /^\s*tiktok/i.test(String(row.platform || '')));
+// ปุ่มสถานะกดเองไม่ได้ (2 ธ.ค. 2026) = TikTok แบรนด์ PFM ที่ไม่ได้ติดตะกร้า — คลิปติดตะกร้า (แท็บ C-ADS) กดเองได้ (server ตัดสินให้ใน status_locked · logic.js adStatusLocked)
+// server รุ่นก่อน (ยังไม่รีสตาร์ต) ไม่ส่ง status_locked → ใช้ status_auto แบบเดิม (server รุ่นนั้นก็ยังไม่ยอมให้กดคลิปติดตะกร้าอยู่แล้ว)
+const statusLocked = row => (typeof row.status_locked === 'boolean' ? row.status_locked : adStatusAuto(row));
 
-// แท็บ "ต้องยิงแอด" / "ไม่ต้องยิงแอด / ไม่ใช้ Gencode" (ผู้ใช้สั่ง 5 ต.ค. 2026) — จำแท็บล่าสุดในเครื่องนี้ (อ่าน/เขียนไม่ได้ = แท็บต้องยิง)
+// แท็บ "ต้องยิงแอด" / "ไม่ต้องยิงแอด / ไม่ใช้ Gencode" / "C-ADS" (ผู้ใช้สั่ง 5 ต.ค. + C-ADS 2 ธ.ค. 2026 · data/adsTabs.js)
+// จำแท็บล่าสุดในเครื่องนี้ (อ่าน/เขียนไม่ได้ = แท็บต้องยิง)
 const ADS_TAB_KEY = 'ads:tab';
-const readAdsTab = () => { try { return localStorage.getItem(ADS_TAB_KEY) === 'noads' ? 'noads' : 'ads'; } catch { return 'ads'; } };
-// คลิปไม่ต้องยิงแอด = กลุ่มที่ตั้งว่าไม่ใช้ Gencode และคลิปยังไม่มี Gencode (server คิดให้ใน no_gencode — logic.js postNoGencode)
-const isNoAdRow = r => r.no_gencode === true;
+const readAdsTab = () => { try { return cleanAdsTab(localStorage.getItem(ADS_TAB_KEY)); } catch { return 'ads'; } };
+// คลิปไม่ต้องยิงแอด = กลุ่มที่ตั้งว่าไม่ใช้ Gencode และคลิปยังไม่มี Gencode (server คิดให้ใน no_gencode — logic.js postNoGencode) และไม่ได้ติดตะกร้า
+const isNoAdRow = r => adsTabOf(r) === 'noads';
 
 // แถวตาราง: อัปเดตข้อมูลแอดของโพสต์ 1 อัน (บันทึกเมื่อออกจากช่อง)
 // noAd = คลิปในแท็บไม่ต้องยิงแอด — ช่องสถานะขึ้น "ไม่ต้องยิง" (ถ้ายิงไปแล้วจริงยังขึ้นยิงแล้วตามจริง)
@@ -333,7 +338,8 @@ function AdRow({ row, onSaved, canCost, noAd = false }) {
     const ranBySpend = hasAdSpend(row);
     const shownStatus = (adStatus === 'ยิงแล้ว' || ranBySpend) ? 'ยิงแล้ว' : 'ยังไม่ยิง';
     const doneFromSpend = ranBySpend && adStatus !== 'ยิงแล้ว';
-    const autoStatus = adStatusAuto(row);
+    const autoStatus = statusLocked(row);
+    const cads = adsTabOf(row) === 'cads';
     const noAdLabel = noAd && shownStatus !== 'ยิงแล้ว';
 
     // ระยะเวลายิง — นับจากวันพร้อมยิง (ข้อมูลครบชิ้นสุดท้าย: ลงคลิป / Gencode / ID Post / ทีมอนุมัติ) → วันยิงแอด (ดู data/adTiming.js)
@@ -448,7 +454,8 @@ function AdRow({ row, onSaved, canCost, noAd = false }) {
                         ? (end
                             ? 'รู้ว่ายิงแล้วจากค่าแอด (ค่าแอดเดินแล้ว) แต่ยังไม่มีใครกดยืนยัน — กดเพื่อยืนยัน (ใช้วันยิงแอดเดิม)'
                             : 'รู้ว่ายิงแล้วจากค่าแอด (ค่าแอดเดินแล้ว) แต่ยังไม่มีใครกดยืนยัน — กดเพื่อยืนยันและลงวันยิงแอดเป็นวันนี้')
-                        : (shownStatus === 'ยิงแล้ว' ? 'กดเพื่อกลับเป็นยังไม่ยิง' : 'กดเมื่อยิงแอดคลิปนี้แล้ว')}>
+                        : (shownStatus === 'ยิงแล้ว' ? 'กดเพื่อกลับเป็นยังไม่ยิง'
+                            : cads ? 'คลิปติดตะกร้า (C-ADS) — ยิงแอดเองแล้วกดเพื่อบันทึกว่ายิงแล้ว' : 'กดเมื่อยิงแอดคลิปนี้แล้ว')}>
                     {shownStatus === 'ยิงแล้ว' ? '✓ ยิงแล้ว' : 'ยังไม่ยิง'}
                     {doneFromSpend && <em>จากค่าแอด</em>}
                 </button>
@@ -575,15 +582,23 @@ export default function Ads() {
 
     useEffect(() => { load(); }, [load]);
 
-    const s = data?.summary;
+    const sAll = data?.summary;   // ป้ายรอทีมตรวจ (ทุกแท็บ)
     const allRows = data?.rows || [];
-    // แยกแท็บ: คลิปในกลุ่มที่ไม่ใช้ Gencode ไปแท็บ "ไม่ต้องยิงแอด" · ตัวกรอง/ค้นหา/ตัวเลขบนปุ่ม คิดจากแท็บที่เปิดอยู่
-    // การ์ดสรุปคิดจากคลิปที่ต้องยิงเสมอ (server นับให้แบบเดียวกัน)
-    const adRowsAll = allRows.filter(r => !isNoAdRow(r));
-    const noAdRows = allRows.filter(isNoAdRow);
-    const tabRows = tab === 'noads' ? noAdRows : adRowsAll;
-    // ค้นหาไม่เจอในแท็บนี้ แต่เจอในอีกแท็บ — บอกให้รู้ (ไม่งั้นนึกว่าคลิปหาย)
-    const otherTabHits = search.trim() ? (tab === 'noads' ? adRowsAll : noAdRows).filter(r => matchAdsSearch(r, search)).length : 0;
+    // แยกแท็บ (data/adsTabs.js): คลิปติดตะกร้าไปแท็บ "C-ADS" · คลิปในกลุ่มที่ไม่ใช้ Gencode ไปแท็บ "ไม่ต้องยิงแอด"
+    // ตัวกรอง/ค้นหา/ตัวเลขบนปุ่ม คิดจากแท็บที่เปิดอยู่
+    const rowsByTab = { ads: [], cads: [], noads: [] };
+    allRows.forEach(r => rowsByTab[adsTabOf(r)].push(r));
+    const tabRows = rowsByTab[tab];
+    // การ์ดสรุป: แท็บต้องยิง = summary_ads · แท็บ C-ADS = summary_cads (server นับด้วยกติกาเดียวกัน)
+    // server รุ่นก่อน (ยังไม่รีสตาร์ต) ไม่มีสองก้อนนี้ = การ์ดขึ้น — (summary เดิมยังรวมคลิปติดตะกร้า ห้ามเอามาใช้ ไม่งั้นตัวเลขไม่ตรงตาราง)
+    const cardRows = tab === 'cads' ? rowsByTab.cads : rowsByTab.ads;
+    const s = tab === 'cads' ? data?.summary_cads : data?.summary_ads;
+    // ค้นหาไม่เจอในแท็บนี้ แต่เจอในแท็บอื่น — บอกให้รู้ (ไม่งั้นนึกว่าคลิปหาย)
+    const otherTabHits = search.trim()
+        ? ADS_TABS.filter(t => t !== tab)
+            .map(t => ({ tab: t, n: rowsByTab[t].filter(r => matchAdsSearch(r, search)).length }))
+            .filter(h => h.n > 0)
+        : [];
 
     // จัดกลุ่มความช้า — นับเฉพาะโพสต์ที่ยิงแล้วและมีวันครบทั้งสองฝั่ง
     // เขียว = ช้าไม่เกิน 3 วัน (รวมยิงตรงวัน) · เหลือง = 4-5 วัน · แดง = 6 วันขึ้นไป
@@ -597,7 +612,7 @@ export default function Ads() {
     // ใช้สถานะที่โชว์ (ad_status_shown) เพื่อให้เลขบนปุ่มตรงกับที่ตาเห็นในตาราง
     // แถวเก่าก่อนมีฟิลด์นี้ค่อยถอยไปใช้ ad_status
     const shownStatusOf = r => r.ad_status_shown || r.ad_status;
-    const evidenceOf = r => adEvidence(r, r.ad_status === 'ยิงแล้ว', adStatusAuto(r), isNoAdRow(r)).kind;
+    const evidenceOf = r => adEvidence(r, r.ad_status === 'ยิงแล้ว', statusLocked(r), isNoAdRow(r)).kind;
     // คำค้นหาไม่มี skip — เลขบนปุ่มกรองนับเฉพาะแถวที่ตรงกับคำค้นหาด้วย จะได้ตรงกับที่เหลือในตารางจริง
     const matches = (r, skip) =>
         (skip === 'platform' || !platform || r.platform === platform) &&
@@ -614,8 +629,8 @@ export default function Ads() {
     // ปุ่มเรียงที่หัว DAY LEFT ใช้ state เดียวกัน (key 'left') — เรียงได้ทีละคอลัมน์ กดอันใหม่ อันเดิมเลิกเรียงเอง
     const filteredRows = tabRows.filter(r => matches(r));
     const rows = pfmSort.key === 'left' ? sortByDayLeft(filteredRows, pfmSort.dir) : sortByPfm(filteredRows, pfmSort, PFM_GOOD);
-    const reachRows = adRowsAll.filter(r => Number(r.ad_reach) > 0);
-    const paidRows = adRowsAll.filter(r => Number(r.ad_spend) > 0);
+    const reachRows = cardRows.filter(r => Number(r.ad_reach) > 0);
+    const paidRows = cardRows.filter(r => Number(r.ad_spend) > 0);
     const measuredRows = paidRows.filter(r => Number(r.ad_reach) > 0);
     const measuredReach = measuredRows.reduce((sum, r) => sum + Number(r.ad_reach), 0);
     const measuredSpend = measuredRows.reduce((sum, r) => sum + Number(r.ad_spend), 0);
@@ -674,15 +689,20 @@ export default function Ads() {
                 ))}
             </div>
 
-            {/* แท็บ ต้องยิงแอด / ไม่ต้องยิงแอด (5 ต.ค. 2026) — หน้าตาเดียวกับแท็บหน้าแคมเปญ · อยู่เหนือแถบ Platform เพราะเลขบนปุ่ม Platform นับตามแท็บ */}
+            {/* แท็บ ต้องยิงแอด / ไม่ต้องยิงแอด / C-ADS (5 ต.ค. + C-ADS 2 ธ.ค. 2026 · C-ADS อยู่สุดท้าย) — หน้าตาเดียวกับแท็บหน้าแคมเปญ · อยู่เหนือแถบ Platform เพราะเลขบนปุ่ม Platform นับตามแท็บ */}
             <div className="agency-tabs hub-tabs proj-type-tabs ads-tabs" role="tablist" aria-label="แยกคลิปที่ต้องยิงแอด">
                 <button type="button" role="tab" aria-selected={tab === 'ads'} className={tab === 'ads' ? 'active' : ''} onClick={() => setTab('ads')}>
-                    ต้องยิงแอด <span className="agency-tab-count">{data ? adRowsAll.length : '…'}</span>
+                    ต้องยิงแอด <span className="agency-tab-count">{data ? rowsByTab.ads.length : '…'}</span>
                 </button>
                 <button type="button" role="tab" aria-selected={tab === 'noads'} className={tab === 'noads' ? 'active' : ''} onClick={() => setTab('noads')}
                     title="คลิปในกลุ่มที่ตั้งว่าไม่ใช้ Gencode — ไม่ต้องยิงแอด">
                     <span className="ads-tab-long">ไม่ต้องยิงแอด / ไม่ใช้ Gencode</span><span className="ads-tab-short">ไม่ต้องยิงแอด</span>
-                    {' '}<span className="agency-tab-count">{data ? noAdRows.length : '…'}</span>
+                    {' '}<span className="agency-tab-count">{data ? rowsByTab.noads.length : '…'}</span>
+                </button>
+                {/* C-ADS เป็นแท็บสุดท้าย (ผู้ใช้สั่ง 2 ธ.ค. 2026) */}
+                <button type="button" role="tab" aria-selected={tab === 'cads'} className={tab === 'cads' ? 'active' : ''} onClick={() => setTab('cads')}
+                    title="C-ADS — คลิป TikTok ที่ติดตะกร้า · ยิงแอดเองแล้วกดสถานะยิงแล้วเองได้">
+                    C-ADS <span className="agency-tab-count">{data ? rowsByTab.cads.length : '…'}</span>
                 </button>
             </div>
 
@@ -705,13 +725,13 @@ export default function Ads() {
             {error && <div className="alert-error">{error}</div>}
 
             {/* โพสต์ที่เอเจนซี่ส่งมาแต่ทีมยังไม่ตรวจ — ยังไม่ขึ้นตารางนี้ บอกว่ารออยู่ที่แคมเปญไหน */}
-            {s && s.check_waiting > 0 && (
+            {sAll && sAll.check_waiting > 0 && (
                 <div className="ads-check-banner">
                     🕵 ยังไม่ขึ้นหน้านี้:
-                    {s.check_pending > 0 && <span>รอทีมตรวจ <b>{s.check_pending}</b> โพสต์</span>}
-                    {s.check_returned > 0 && <span>ส่งกลับให้เอเจนซี่แก้ <b>{s.check_returned}</b> โพสต์</span>}
+                    {sAll.check_pending > 0 && <span>รอทีมตรวจ <b>{sAll.check_pending}</b> โพสต์</span>}
+                    {sAll.check_returned > 0 && <span>ส่งกลับให้เอเจนซี่แก้ <b>{sAll.check_returned}</b> โพสต์</span>}
                     —
-                    {(s.check_waiting_projects || []).map(p => (
+                    {(sAll.check_waiting_projects || []).map(p => (
                         <Link key={p.project_id} to={`/projects/${p.project_id}?tab=process&check=1`} className="ads-check-link"
                             title={`รอทีมตรวจ ${p.pending || 0} · ส่งกลับให้แก้ ${p.returned || 0}`}>
                             {p.project_name || 'แคมเปญ'} ({p.count})
@@ -726,16 +746,22 @@ export default function Ads() {
                     · ถ้าคลิปไหนต้องยิง ให้ใส่ Gencode หรือเปลี่ยนตั้งค่ากลุ่มในหน้าแคมเปญ แล้วคลิปจะย้ายไปแท็บต้องยิงเอง
                 </div>
             )}
+            {tab === 'cads' && (
+                <div className="ads-noad-note ads-cads-note">
+                    🛒 คลิป TikTok ที่ <b>ติดตะกร้า</b> (ตั้งที่ชุด Content Type ในหน้าแคมเปญ หรือแก้รายคน) — ยิงแอดเองแล้วกดปุ่ม <b>ยังไม่ยิง</b> ในช่องสถานะเพื่อบันทึกว่ายิงแล้ว
+                    · การ์ดสรุปด้านล่างนับเฉพาะคลิปในแท็บนี้ · เปลี่ยนเป็นไม่ติดตะกร้า คลิปจะย้ายกลับแท็บต้องยิงแอดเอง
+                </div>
+            )}
 
-            {/* การ์ดสรุปค่าแอด — นับเฉพาะคลิปที่ต้องยิง (แสดงเฉพาะแท็บต้องยิง) */}
-            {tab === 'ads' && (
+            {/* การ์ดสรุปค่าแอด — แท็บต้องยิง = คลิปที่ต้องยิง · แท็บ C-ADS = คลิปติดตะกร้า (ไม่มีในแท็บไม่ต้องยิง) */}
+            {(tab === 'ads' || tab === 'cads') && (
             <div className="summary-grid">
                 <div className="summary-card">
                     <div className="summary-label">มีข้อมูลว่าเริ่มยิงแล้ว</div>
                     <div className="summary-value">{s ? `${s.done_count}/${s.total_posts}` : '—'}</div>
                     <div className="ads-progress"><span style={{ width: `${donePct}%` }} /></div>
                     <div className="summary-sub">{s ? `ยังไม่มีข้อมูลเริ่มยิง ${s.pending_count} โพสต์ · ${donePct}%` : '—'}</div>
-                    {s && <div className="summary-sub">มีค่าแอด {adRowsAll.filter(hasAdSpend).length} · บันทึกเริ่มยิงแต่ยังไม่มีค่าแอด {adRowsAll.filter(r => evidenceOf(r) === 'reported').length} โพสต์</div>}
+                    {s && <div className="summary-sub">มีค่าแอด {cardRows.filter(hasAdSpend).length} · บันทึกเริ่มยิงแต่ยังไม่มีค่าแอด {cardRows.filter(r => evidenceOf(r) === 'reported').length} โพสต์</div>}
                     {canSeeSpend && <div className="summary-sub">ค่าแอดสะสม {fmtMoney(s.total_spend)}</div>}
                 </div>
                 <div className="summary-card">
@@ -800,16 +826,17 @@ export default function Ads() {
                         <div className="empty-illus-icon"><Icon name="target" size={30} /></div>
                         <div className="empty-illus-title">{narrowed
                             ? (search.trim() ? `ไม่เจอโพสต์ที่ตรงกับ "${search.trim()}"` : 'ไม่มีโพสต์ตรงกับตัวกรอง')
-                            : tab === 'noads' ? 'ไม่มีคลิปในกลุ่มที่ไม่ใช้ Gencode' : 'ยังไม่มีโพสต์ที่ยิงแอด'}</div>
-                        {otherTabHits > 0 && (
-                            <button type="button" className="btn-ghost ads-other-tab" onClick={() => setTab(tab === 'noads' ? 'ads' : 'noads')}>
-                                เจอ {otherTabHits} โพสต์ในแท็บ{tab === 'noads' ? 'ต้องยิงแอด' : 'ไม่ต้องยิงแอด'} — ไปดู
+                            : tab === 'noads' ? 'ไม่มีคลิปในกลุ่มที่ไม่ใช้ Gencode' : tab === 'cads' ? 'ยังไม่มีคลิปที่ติดตะกร้า' : 'ยังไม่มีโพสต์ที่ยิงแอด'}</div>
+                        {otherTabHits.map(h => (
+                            <button key={h.tab} type="button" className="btn-ghost ads-other-tab" onClick={() => setTab(h.tab)}>
+                                เจอ {h.n} โพสต์ในแท็บ{ADS_TAB_LABEL[h.tab]} — ไปดู
                             </button>
-                        )}
+                        ))}
                         <p className="empty-illus-sub">
                             {narrowed
                                 ? 'ลองกด "ล้างตัวกรอง" หรือเลือกเงื่อนไขอื่นดู'
                                 : tab === 'noads' ? 'คลิปที่อยู่ในกลุ่มที่ตั้งว่าไม่ใช้ Gencode (ขีด -) จะมาอยู่แท็บนี้เอง'
+                                : tab === 'cads' ? 'คลิป TikTok ที่ตั้งว่าติดตะกร้า (ในหน้าแคมเปญ หรือแก้รายคน) จะมาอยู่แท็บนี้เอง'
                                 : 'เมื่อ KOL ลงงานและทีมใส่ลิงก์โพสต์ในแท็บ On Process แล้ว โพสต์จะขึ้นมาที่นี่ให้ติดตามค่าแอดอัตโนมัติ'}
                         </p>
                     </div>

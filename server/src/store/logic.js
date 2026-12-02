@@ -189,6 +189,20 @@ function effectiveAdStatus(s) {
 function adStatusAuto(s, brand) {
     return isTikTokPost(s) && isPfmBrand(brand);
 }
+// ปุ่มสถานะหน้า Ads กดเองไม่ได้ (2 ธ.ค. 2026) = TikTok ของแบรนด์ PFM ที่ไม่ได้ติดตะกร้า
+// คลิปติดตะกร้า (แท็บ C-ADS) ทีมยิงเองแล้วกดยิงแล้วเองได้ (ผู้ใช้สั่ง) — PFM ยังขึ้นยิงแล้วให้ได้เหมือนเดิม (ad_launched / ค่าแอด)
+// cart = ตะกร้าของคลิปนั้น (logic.effectiveCart: รายคนก่อน ไม่ตั้ง = ตามชุด Content Type ของกลุ่ม) · status_auto ยังหมายถึง "TikTok ของแบรนด์ PFM" เหมือนเดิม (ใช้คิดเหตุผลยอดวิว)
+function adStatusLocked(s, brand, cart) {
+    return adStatusAuto(s, brand) && cart !== true;
+}
+// แท็บของคลิปในหน้า Ads (2 ธ.ค. 2026) — C-ADS = ติดตะกร้า (มาก่อนแท็บไม่ต้องยิง: ผู้ใช้สั่ง "คลิปไหนติดตะกร้าให้มาอยู่แท็บ C-ADS")
+// noads = กลุ่มไม่ใช้ Gencode และคลิปยังไม่มี Gencode (no_gencode) · ที่เหลือ = ต้องยิงแอด
+// row = แถวของ ads.list (cart / no_gencode คิดแล้ว) · ต้องตรงกับ adsTabOf ฝั่งหน้าเว็บ (client/src/data/adsTabs.js)
+function adsTabOf(row) {
+    if (row && row.cart === true) return 'cads';
+    if (row && row.no_gencode === true) return 'noads';
+    return 'ads';
+}
 
 // ===== งบของงานจ้างอื่น ๆ แยกตามความคืบหน้า (หน้ารอบทำจ่าย) =====
 // งบของงาน = ผลรวมทุกแถว แต่ไม่ใช่ทั้งก้อนที่ "จ่ายได้" — ต้องแยกให้แอดมินเห็นก่อนตั้งงวด
@@ -1522,7 +1536,7 @@ module.exports = {
     HIRE_JOB_CLOSED, hireWaiting, hireNeedMore, hireStage,
     BOOK_PENDING, BOOK_FEE, BOOK_OK, HIRE_BOOKED, HIRE_AGREED, bookingState, bookingOpen, hireBookings,
     releaseToRequest, bookingConfirm, bookingFeeDecision, bookingUnavailable, hireBreakdown, jobProgress, pfmManagedSpend,
-    adRanBySpend, effectiveAdStatus, adStatusAuto, PFM_SOURCES, isPfmBrand, pfmSourceBrands, PFM_BRAND_CODES, pfmBrandCode, pfmBrandByCode,
+    adRanBySpend, effectiveAdStatus, adStatusAuto, adStatusLocked, adsTabOf, PFM_SOURCES, isPfmBrand, pfmSourceBrands, PFM_BRAND_CODES, pfmBrandCode, pfmBrandByCode,
     HIRE_PAYABLE, HIRE_DIRECT_STATUS, newHireRow, payableWithoutFee, isDateStr, clipText, HIRE_SCOPE_MAX, hireScope,
     PERSON_FIELDS, personPatch,
     resolveInside, sameInstant, mergeHireItems, mergeBriefFiles, cleanFee, cleanHeadcount, safeId, safeSlug,
