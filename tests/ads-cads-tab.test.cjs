@@ -87,7 +87,11 @@ store.activity.log = async e => { logs.push(e); return e; };
 let server, baseUrl;
 before(async () => { server = app.listen(0, '127.0.0.1'); await once(server, 'listening'); baseUrl = 'http://127.0.0.1:' + server.address().port; });
 after(async () => {
-    if (server) await new Promise(r => server.close(r));
+    if (server) { server.closeAllConnections(); await new Promise(r => server.close(r)); }
+    // รอซ็อกเก็ตปิดจริง — กัน --test-force-exit (build.cjs ตอน deploy) บน Windows แครช libuv UV_HANDLE_CLOSING
+    const until = Date.now() + 3000;
+    while (process.getActiveResourcesInfo().includes('TCPSocketWrap') && Date.now() < until) await new Promise(r => setTimeout(r, 10));
+    await new Promise(r => setTimeout(r, 300));
     await pool.end().catch(() => {});
     fs.rmSync(process.env.UPLOAD_DIR, { recursive: true, force: true });
 });
