@@ -564,6 +564,17 @@ export default function Ads() {
     // หัวตารางอยู่คนละกรอบกับแถว (เพื่อให้ล็อกไว้บนจอได้) — เลื่อนซ้ายขวากรอบไหน อีกกรอบตามไปตำแหน่งเดียวกัน
     const headRef = useRef(null);
     const bodyRef = useRef(null);
+    // กล่องหัวตารางที่ล็อกไว้บนจอ (แถบชื่อ + ค้นหา + หัวคอลัมน์ · 2 ธ.ค. 2026)
+    const stickyRef = useRef(null);
+    // ↓ ดูรายการ — เลื่อนให้แถวแรกอยู่ใต้กล่องหัวตารางที่ล็อกไว้พอดี (กล่องสูงไม่เท่ากันตามจอ / ปุ่มที่ขึ้น จึงวัดตอนกด)
+    const jumpToRows = () => {
+        const first = bodyRef.current?.querySelector('.kol-track-entry');
+        if (!first) return;
+        const box = stickyRef.current;
+        const stuckTop = box ? (parseFloat(getComputedStyle(box).top) || 0) : 0;
+        first.style.scrollMarginTop = `${Math.ceil((box ? box.offsetHeight : 0) + stuckTop + 10)}px`;
+        first.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'auto' });
+    };
     const syncX = (from, to) => {
         if (from.current && to.current && to.current.scrollLeft !== from.current.scrollLeft) to.current.scrollLeft = from.current.scrollLeft;
     };
@@ -793,6 +804,9 @@ export default function Ads() {
 
             {/* ตารางติดตามการยิงแอดรายโพสต์ — การ์ดนี้กินเต็มความกว้างหน้า (.ads-tbl-panel) ให้เห็นคอลัมน์ได้มากที่สุด */}
             <div className="panel ads-tbl-panel">
+                {/* แถบหัวตาราง (ชื่อ + ค้นหา + ปุ่ม) กับหัวคอลัมน์ ล็อกไว้บนจอด้วยกันตอนเลื่อนขึ้นลง (ผู้ใช้สั่ง 2 ธ.ค. 2026 · .ads-tbl-sticky)
+                    เดิมล็อกแค่หัวคอลัมน์ — ช่องค้นหา / ล้างตัวกรองเลื่อนหายไปกับแถว */}
+                <div className="ads-tbl-sticky" ref={stickyRef}>
                 <div className="dash-section-head ads-tbl-bar">
                     <h3>ติดตามการยิงแอดรายโพสต์ <span className="dash-section-sub">
                         {data ? `แสดง ${rows.length} จาก ${tabRows.length} โพสต์ · ` : ''}
@@ -808,8 +822,7 @@ export default function Ads() {
                         )}
                     </div>
                     {rows.length > 0 && (
-                        <button type="button" className="ads-jump-btn"
-                            onClick={() => bodyRef.current?.querySelector('.kol-track-entry')?.scrollIntoView({ block: 'start', inline: 'nearest', behavior: 'auto' })}>
+                        <button type="button" className="ads-jump-btn" onClick={jumpToRows}>
                             ↓ ดูรายการ
                         </button>
                     )}
@@ -819,30 +832,8 @@ export default function Ads() {
                         </button>
                     )}
                 </div>
-                {!data ? (
-                    <p className="empty" style={{ padding: '20px 0' }}>กำลังโหลด...</p>
-                ) : rows.length === 0 ? (
-                    <div className="empty-illus">
-                        <div className="empty-illus-icon"><Icon name="target" size={30} /></div>
-                        <div className="empty-illus-title">{narrowed
-                            ? (search.trim() ? `ไม่เจอโพสต์ที่ตรงกับ "${search.trim()}"` : 'ไม่มีโพสต์ตรงกับตัวกรอง')
-                            : tab === 'noads' ? 'ไม่มีคลิปในกลุ่มที่ไม่ใช้ Gencode' : tab === 'cads' ? 'ยังไม่มีคลิปที่ติดตะกร้า' : 'ยังไม่มีโพสต์ที่ยิงแอด'}</div>
-                        {otherTabHits.map(h => (
-                            <button key={h.tab} type="button" className="btn-ghost ads-other-tab" onClick={() => setTab(h.tab)}>
-                                เจอ {h.n} โพสต์ในแท็บ{ADS_TAB_LABEL[h.tab]} — ไปดู
-                            </button>
-                        ))}
-                        <p className="empty-illus-sub">
-                            {narrowed
-                                ? 'ลองกด "ล้างตัวกรอง" หรือเลือกเงื่อนไขอื่นดู'
-                                : tab === 'noads' ? 'คลิปที่อยู่ในกลุ่มที่ตั้งว่าไม่ใช้ Gencode (ขีด -) จะมาอยู่แท็บนี้เอง'
-                                : tab === 'cads' ? 'คลิป TikTok ที่ตั้งว่าติดตะกร้า (ในหน้าแคมเปญ หรือแก้รายคน) จะมาอยู่แท็บนี้เอง'
-                                : 'เมื่อ KOL ลงงานและทีมใส่ลิงก์โพสต์ในแท็บ On Process แล้ว โพสต์จะขึ้นมาที่นี่ให้ติดตามค่าแอดอัตโนมัติ'}
-                        </p>
-                    </div>
-                ) : (
-                    <>
-                    {/* หัวคอลัมน์ล็อกไว้บนจอตอนเลื่อนลง — ต้องอยู่นอกกรอบเลื่อนซ้ายขวา (sticky ในกรอบ overflow จะติดกับกรอบ ไม่ใช่หน้าจอ) */}
+                {/* หัวคอลัมน์ — ต้องอยู่นอกกรอบเลื่อนซ้ายขวา (sticky ในกรอบ overflow จะติดกับกรอบ ไม่ใช่หน้าจอ) · มีเฉพาะตอนมีแถว */}
+                {data && rows.length > 0 && (
                     <div className="ads-tbl-headwrap" ref={headRef} onScroll={() => syncX(headRef, bodyRef)}>
                         <div className="ads-tbl">
                             <div className="ads-tbl-head">
@@ -885,6 +876,31 @@ export default function Ads() {
                             </div>
                         </div>
                     </div>
+                )}
+                </div>
+                {!data ? (
+                    <p className="empty" style={{ padding: '20px 0' }}>กำลังโหลด...</p>
+                ) : rows.length === 0 ? (
+                    <div className="empty-illus">
+                        <div className="empty-illus-icon"><Icon name="target" size={30} /></div>
+                        <div className="empty-illus-title">{narrowed
+                            ? (search.trim() ? `ไม่เจอโพสต์ที่ตรงกับ "${search.trim()}"` : 'ไม่มีโพสต์ตรงกับตัวกรอง')
+                            : tab === 'noads' ? 'ไม่มีคลิปในกลุ่มที่ไม่ใช้ Gencode' : tab === 'cads' ? 'ยังไม่มีคลิปที่ติดตะกร้า' : 'ยังไม่มีโพสต์ที่ยิงแอด'}</div>
+                        {otherTabHits.map(h => (
+                            <button key={h.tab} type="button" className="btn-ghost ads-other-tab" onClick={() => setTab(h.tab)}>
+                                เจอ {h.n} โพสต์ในแท็บ{ADS_TAB_LABEL[h.tab]} — ไปดู
+                            </button>
+                        ))}
+                        <p className="empty-illus-sub">
+                            {narrowed
+                                ? 'ลองกด "ล้างตัวกรอง" หรือเลือกเงื่อนไขอื่นดู'
+                                : tab === 'noads' ? 'คลิปที่อยู่ในกลุ่มที่ตั้งว่าไม่ใช้ Gencode (ขีด -) จะมาอยู่แท็บนี้เอง'
+                                : tab === 'cads' ? 'คลิป TikTok ที่ตั้งว่าติดตะกร้า (ในหน้าแคมเปญ หรือแก้รายคน) จะมาอยู่แท็บนี้เอง'
+                                : 'เมื่อ KOL ลงงานและทีมใส่ลิงก์โพสต์ในแท็บ On Process แล้ว โพสต์จะขึ้นมาที่นี่ให้ติดตามค่าแอดอัตโนมัติ'}
+                        </p>
+                    </div>
+                ) : (
+                    <>
                     <div className="ads-tbl-scroll" ref={bodyRef} onScroll={() => syncX(bodyRef, headRef)}>
                         <div className="ads-tbl">
                             {rows.map(r => <AdRow key={r.sub_id} row={r} onSaved={load} canCost={canSeeCostMetrics(user)} noAd={isNoAdRow(r)} />)}

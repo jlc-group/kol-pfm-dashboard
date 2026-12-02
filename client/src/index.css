@@ -1462,16 +1462,19 @@ a { text-decoration: none; color: inherit; }
 @media (max-width: 520px) { .wx-find-open { margin-left: 0; } .wx-find-pick { justify-self: stretch; } }
 /* ขอบซ้ายขวาของหัว = padding 12px + เส้นขอบ 1px ของแถว (.kol-track-entry) — กว้างเนื้อในเท่ากัน คอลัมน์ fr จึงตรงกันทุกช่อง (เดิม 4px เยื้องสูงสุด ~9px) */
 .ads-tbl-head { font-size: 10.5px; font-weight: 700; color: var(--muted); letter-spacing: .4px; padding: 0 13px 10px; }
-/* หัวตารางยิงแอดล็อกไว้บนจอตอนเลื่อนลง — เป็นกรอบแยกจากแถว (Ads.jsx ซิงก์การเลื่อนซ้ายขวาให้ตรงกัน)
-   ซ่อนแถบเลื่อนของหัว ใช้แถบของตารางอันเดียว · จอแคบต้องต่อใต้แถบเมนูด้านบน (.mobile-topbar สูง 68px / จอ ≤600px สูง 62px) */
+/* แถบหัวตาราง (ชื่อ + ค้นหา + ปุ่ม) กับหัวคอลัมน์ ล็อกไว้บนจอด้วยกันตอนเลื่อนขึ้นลง (ผู้ใช้สั่ง 2 ธ.ค. 2026 · เดิมล็อกแค่หัวคอลัมน์)
+   พื้นทึบคลุมขอบซ้ายขวาของ panel (padding 12px) แถวที่เลื่อนผ่านจะไม่โผล่ข้าง ๆ · margin/padding บนลบกันเอง ตอนยังไม่ติดตำแหน่งเท่าเดิม
+   จอแคบต้องต่อใต้แถบเมนูด้านบน (.mobile-topbar สูง 68px / จอ ≤600px สูง 62px) */
+.ads-tbl-sticky { position: sticky; top: 0; z-index: 6; background: var(--card); margin: -10px -12px 10px; padding: 10px 12px 0; }
+@media (max-width: 900px) { .ads-tbl-sticky { top: 68px; } }
+@media (max-width: 600px) { .ads-tbl-sticky { top: 62px; } }
+.ads-tbl-sticky .ads-tbl-bar { margin-bottom: 10px; }
+/* หัวคอลัมน์เป็นกรอบแยกจากแถว (Ads.jsx ซิงก์การเลื่อนซ้ายขวาให้ตรงกัน) · ซ่อนแถบเลื่อนของหัว ใช้แถบของตารางอันเดียว */
 .ads-tbl-headwrap {
-    position: sticky; top: 0; z-index: 5;
     overflow-x: auto; scrollbar-width: none;
-    background: var(--card); padding-top: 8px; border-bottom: 1px solid var(--border); margin-bottom: 10px;
+    background: var(--card); padding-top: 8px; border-bottom: 1px solid var(--border);
 }
 .ads-tbl-headwrap::-webkit-scrollbar { display: none; }
-@media (max-width: 900px) { .ads-tbl-headwrap { top: 68px; } }
-@media (max-width: 600px) { .ads-tbl-headwrap { top: 62px; } }
 .kol-track-entry { background: #fafdfb; border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }
 .kol-track-entry:first-child { scroll-margin-top: 130px; }
 .late-chip { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
