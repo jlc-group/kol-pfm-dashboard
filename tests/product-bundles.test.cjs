@@ -154,13 +154,15 @@ test('concept display: a bundle is one entry "L8A + L8B" with the bundle concept
 test('progress: a bundle is one entry, a person counts once if their product has any code of the bundle', () => {
     const g = { key: 'g1', blocks: [bundled({ products: ['L3', 'L8A', 'L8B', 'L10'], product_kols: { L3: 3, L8A: 2, L10: 1 } })] };
     let id = 0;
-    const sub = (person, product, over = {}) => ({ id: ++id, group_key: 'g1', platform: 'TikTok', person_key: person, product, status: 'submitted', ...over });
+    // 8 ธ.ค. 2026: นับเฉพาะคนที่คัดเลือกแล้ว — ตั้งต้นของแถวทดสอบจึงเป็น confirmed
+    const sub = (person, product, over = {}) => ({ id: ++id, group_key: 'g1', platform: 'TikTok', person_key: person, product, status: 'confirmed', ...over });
     const subs = [
         sub('p1', 'L8A'),
         sub('p1', 'L8B', { clip_no: 2 }),          // คนเดิมอีกคลิป = ยัง 1 คน
         sub('p2', 'L8A, L8B'),                      // 2 รหัสของชุดเดียวกัน = นับชุดนั้นครั้งเดียว
         sub('p3', 'L8B - อีอีคูชั่นแตงโม เบอร์ 02, L3'), // นับทั้ง L3 และชุด
         sub('p4', 'L8B', { status: 'rejected' }),   // ไม่ถูกเลือก = ไม่นับ
+        sub('p6', 'L10', { status: 'submitted' }),  // รอคัดเลือก = ไม่นับ
         sub('p5', 'L10')
     ];
     const out = web.productKolProgress(g, subs);

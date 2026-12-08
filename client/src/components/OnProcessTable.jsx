@@ -450,14 +450,14 @@ function GroupBar({ group, gi, count, scope, kolNeeds = [], onPickProduct, picke
             {/* กลุ่มที่ตั้ง "-" ในฟอร์มแคมเปญ — บอกไว้ที่หัวกลุ่มว่าช่อง Gencode ว่างได้ ไม่ใช่ลืมกรอก */}
             {groupNoGencode(group) && <span className="grp-concept" title="กลุ่มนี้ไม่ใช้ Gencode — แถวที่ไม่มี Gencode ไม่ต้องกรอก">ไม่ใช้ Gencode</span>}
             <span className="grp-count">{count} คน</span>
-            {/* แยกจำนวน KOL ต่อสินค้า: ส่งแล้ว / ต้องการ ของแต่ละสินค้า (นับคน ไม่นับคนที่ไม่ถูกเลือก) — เกินโควตาขึ้นสีแดงแต่ไม่ได้ห้าม
+            {/* แยกจำนวน KOL ต่อสินค้า: คัดเลือกแล้ว / ต้องการ ของแต่ละสินค้า (นับคนที่ทีมคัดเลือกแล้ว · 8 ธ.ค. 2026 เดิม "ส่งแล้ว") — เกินโควตาขึ้นสีแดงแต่ไม่ได้ห้าม
                 ชุดสินค้า = ชิปเดียว "L8A + L8B 1/3" */}
             {kolNeeds.length > 0 && (
                 <div className="grp-pkol">
-                    <span className="grp-pkol-lbl">👥 คนต่อสินค้า (ส่งแล้ว/ต้องการ)</span>
+                    <span className="grp-pkol-lbl">👥 คนต่อสินค้า (คัดเลือกแล้ว/ต้องการ)</span>
                     {kolNeeds.map(p => p.rows.map(r => (
                         <span className={'grp-pkol-chip' + (r.over ? ' over' : r.full ? ' full' : '')} key={p.platform + '::' + r.code}
-                            title={`${(r.codes || [r.code]).map(productLabel).join(' + ')} · ${p.platform} — ส่งแล้ว ${r.sent} คน / ต้องการ ${r.need} คน${r.over ? ` (เกิน ${r.sent - r.need})` : ''}`}>
+                            title={`${(r.codes || [r.code]).map(productLabel).join(' + ')} · ${p.platform} — คัดเลือกแล้ว ${r.sent} คน / ต้องการ ${r.need} คน${r.over ? ` (เกิน ${r.sent - r.need})` : ''}`}>
                             {multiPlat && <small>{p.platform}</small>}<b>{r.code}</b> {r.sent}/{r.need}
                         </span>
                     )))}
@@ -685,7 +685,7 @@ export default function OnProcessTable({ subs = [], groups = [], showAds = false
         const groupKeys = new Set(groups.map(g => g.key));
         const ungrouped = view.filter(s => !s.group_key || !groupKeys.has(s.group_key));
         const visibleGroups = groups.filter(g => view.some(s => s.group_key === g.key));
-        // จำนวน KOL ต่อสินค้า: นับจากรายชื่อทั้งหมดที่ส่งมา (ไม่ใช่เฉพาะที่คัดเลือก/ตามตัวกรอง) เทียบกับโควตาของแต่ละสินค้า
+        // จำนวน KOL ต่อสินค้า: นับคนที่คัดเลือกแล้วจากรายชื่อทั้งหมด (ไม่ใช่ตามตัวกรอง · 8 ธ.ค. 2026 เดิมนับทุกคนที่ส่งมา) เทียบกับโควตาของแต่ละสินค้า
         // Platform = ที่กรองอยู่ หรือขอบเขตของผู้ดู (หน้าเอเจนซี่) · ไม่ได้กรอง = ทุก Platform ของกลุ่ม
         // หน้าเอเจนซี่: กรอง Platform = เฉพาะที่กลุ่มนี้รับ (ไม่รับ = ไม่มีความต้องการ ไม่ใช่ "ทุก Platform")
         const kolNeedsOf = g => {

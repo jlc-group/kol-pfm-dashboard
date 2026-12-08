@@ -47,9 +47,9 @@ export default function GroupNeedHead({ group, gi, products = [], platforms = []
                             {perClip > 1 && <span className="ag-clip-note"> × {perClip} คลิป = {needClips} คลิป</span>}
                         </div>
                     )}
-                    {/* ทีมแยกจำนวน KOL ต่อสินค้า — บอกว่าแต่ละสินค้าต้องการกี่คน ส่งแล้วกี่คน (ไม่นับคนที่ไม่ถูกเลือก)
-                        ชุดสินค้า (รีวิวรวมในคลิปเดียว) = 1 รายการ "L8A + L8B ต้องการ 3 คน · ส่งแล้ว 1" (คนที่มีรหัสไหนของชุดก็นับ 1 ครั้ง)
-                        เกินโควตาของสินค้า = ขึ้นสีแดงให้เห็น แต่ไม่ได้ห้ามส่ง · หลาย Platform ในขอบเขต = บอกชื่อ Platform นำหน้า */}
+                    {/* ทีมแยกจำนวน KOL ต่อสินค้า — บอกว่าแต่ละสินค้าต้องการกี่คน คัดเลือกแล้วกี่คน (นับเฉพาะคนที่ทีมคัดเลือกแล้ว · 8 ธ.ค. 2026)
+                        ชุดสินค้า (รีวิวรวมในคลิปเดียว) = 1 รายการ "L8A + L8B ต้องการ 3 คน · คัดเลือกแล้ว 1 คน" (คนที่มีรหัสไหนของชุดก็นับ 1 ครั้ง)
+                        คัดเลือกเกินโควตาของสินค้า = ขึ้นสีแดงให้เห็น แต่ไม่ได้ห้าม · หลาย Platform ในขอบเขต = บอกชื่อ Platform นำหน้า */}
                     {productNeeds.length > 0 && (
                         <div className="ag-pkol">
                             <div className="ag-pkol-lbl">👥 จำนวน KOL ต่อสินค้า</div>
@@ -59,8 +59,9 @@ export default function GroupNeedHead({ group, gi, products = [], platforms = []
                                     {p.rows.map(r => (
                                         <span className={'ag-pkol-row' + (r.over ? ' over' : r.full ? ' full' : '')} key={r.code}
                                             title={(r.codes || [r.code]).map(productLabel).join(' + ') + (r.codes && r.codes.length > 1 ? ' (รีวิวรวมในคลิปเดียว)' : '')
-                                                + (r.over ? ` — ส่งเกินโควตาของสินค้านี้ ${r.sent - r.need} คน` : '')}>
-                                            <b>{r.code}</b> ต้องการ {r.need} คน · ส่งแล้ว {r.sent}{r.over ? ` (เกิน ${r.sent - r.need})` : r.full ? ' ✓' : ''}
+                                                + (r.over ? ` — คัดเลือกเกินโควตาของสินค้านี้ ${r.sent - r.need} คน` : '')}>
+                                            {/* "คัดเลือกแล้ว N คน" (ผู้ใช้สั่ง 8 ธ.ค. 2026 — เดิม "ส่งแล้ว N" นับรวมคนรอคัดเลือก) · นับเฉพาะคนที่คัดเลือกแล้ว (productKolProgress) */}
+                                            <b>{r.code}</b> ต้องการ {r.need} คน · คัดเลือกแล้ว {r.sent} คน{r.over ? ` (เกิน ${r.sent - r.need})` : r.full ? ' ✓' : ''}
                                         </span>
                                     ))}
                                 </div>

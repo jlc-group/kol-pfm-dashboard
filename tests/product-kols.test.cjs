@@ -103,14 +103,17 @@ const group = (over = {}) => ({
     ], ...over
 });
 let sid = 0;
-const sub = (person, product, over = {}) => ({ id: ++sid, person_key: person, group_key: 'g1', platform: 'TikTok', product, status: 'submitted', ...over });
+// 8 ธ.ค. 2026: นับเฉพาะคนที่คัดเลือกแล้ว (ป้าย "คัดเลือกแล้ว N คน") — ตั้งต้นของแถวทดสอบจึงเป็น confirmed
+const sub = (person, product, over = {}) => ({ id: ++sid, person_key: person, group_key: 'g1', platform: 'TikTok', product, status: 'confirmed', ...over });
 
-test('per-product progress counts people (not clips) per Platform block, skipping rejected rows', () => {
+test('per-product progress counts selected people (not clips) per Platform block, skipping waiting and rejected rows', () => {
     const subs = [
         sub('p1', 'L3'), sub('p1', 'L3', { clip_no: 2 }),               // คนเดียว 2 คลิป = 1 คน
         sub('p2', 'L3 - ดีดีครีมแตงโม, L8A'),                          // หลายรหัส = นับให้ทุกรหัส
         sub('p3', 'L8A', { status: 'confirmed' }),
         sub('p4', 'L8A', { status: 'rejected' }),                       // ไม่ถูกเลือก = ไม่นับ
+        sub('p9', 'L3', { status: 'submitted' }),                       // รอคัดเลือก = ไม่นับ (8 ธ.ค. 2026)
+        sub('p10', 'L8A', { status: 'pending' }),                       // สถานะอื่นที่ไม่ใช่คัดเลือกแล้ว = ไม่นับ
         sub(null, 'L10', { status: 'confirmed' }),                      // ไม่มี person_key = นับแถวละคน
         sub('p6', 'L3', { platform: 'Instagram' }),                     // คนละ Platform
         sub('p7', 'L3', { group_key: 'g2' }),                           // คนละกลุ่ม

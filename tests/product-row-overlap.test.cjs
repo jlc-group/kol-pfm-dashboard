@@ -178,7 +178,8 @@ test('บันทึก: รูปรุ่น 2 เสมอ · ค่าเ�
 
 test('นับคน: รหัสในช่องสินค้าตรงแถวไหนพอดี = นับแถวนั้นแถวเดียว · ไม่ตรงแถวไหน = กติกาเดิม (ทุกแถวที่มีรหัสนั้น)', () => {
     let id = 0;
-    const sub = (person, product) => ({ id: ++id, group_key: 'g1', platform: 'TikTok', person_key: person, product, status: 'submitted' });
+    // 8 ธ.ค. 2026: นับเฉพาะคนที่คัดเลือกแล้ว (ป้าย "คัดเลือกแล้ว N คน") — แถวทดสอบจึงเป็น confirmed · กติกาจับคู่รหัสเหมือนเดิม
+    const sub = (person, product) => ({ id: ++id, group_key: 'g1', platform: 'TikTok', person_key: person, product, status: 'confirmed' });
     const subs = [
         sub('p1', 'L10'),                              // แถว L10 เดี่ยวเท่านั้น
         sub('p2', 'L10,L20'),                          // ชุด L10 + L20

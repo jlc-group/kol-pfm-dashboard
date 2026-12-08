@@ -864,7 +864,9 @@ export const sameProductSet = (a, b) => !!a && !!b && (a.products || []).length 
 
 // ความคืบหน้าต่อสินค้าของกลุ่ม (เฉพาะบล็อกที่แยกจำนวนคน) — หน้าเอเจนซี่ / แท็บรายชื่อ / On Process ใช้ตัวเดียวกัน
 // คืน [{ platform, rows: [{ code, need, sent, over, full, codes? }] }] (codes เฉพาะแถวที่เป็นชุด) · ไม่มีบล็อกไหนแยก = []
-// sent = จำนวน "คน" (person_key) ของ Platform นั้นในกลุ่มนี้ที่ยังไม่ถูกปฏิเสธ
+// sent = จำนวน "คน" (person_key) ของ Platform นั้นในกลุ่มนี้ที่ทีม **คัดเลือกแล้ว** (status confirmed)
+//        8 ธ.ค. 2026 ผู้ใช้สั่ง: ป้าย "คัดเลือกแล้ว N คน" นับเฉพาะคนที่คัดเลือก (เดิมนับทุกคนที่ส่งมายกเว้นไม่ถูกเลือก — รวมคนรอคัดเลือก)
+//        ตรงกับตัวนับ "คัดเลือกแล้ว x/y คน" ที่หัวกลุ่มฝั่งทีม · เกินโควตา / ครบ ✓ ดูจากคนที่คัดเลือก (ส่งตัวเลือกมาเกินไม่แดงแล้ว)
 // คนนับเข้าแถวที่รหัสในช่องสินค้าตรงกันพอดี ("L10" = แถว L10 · "L10,L20" = ชุด L10 + L20 · ผู้ใช้สั่ง 12 พ.ย. 2026)
 // ไม่ตรงแถวไหนเลย = กติกาเดิม: นับให้ทุกแถวที่มีรหัสไหนของคนนั้น (คลิปเก่าที่ใส่รหัสเดียวของชุด / คนที่รีวิวหลายสินค้าเดี่ยว)
 // ชุดสินค้า = 1 แถว (code = "L8A + L8B" · codes = รหัสในชุด)
@@ -879,7 +881,7 @@ export function productKolProgress(g, subs, platforms) {
             const people = rows.map(() => new Set());
             const products = uniqStr(b.products);
             (subs || []).forEach(s => {
-                if (!s || s.group_key !== g.key || s.platform !== b.platform || s.status === 'rejected') return;
+                if (!s || s.group_key !== g.key || s.platform !== b.platform || s.status !== 'confirmed') return;
                 const who = s.person_key || ('sub:' + s.id);
                 const codes = productCodesIn(s.product, products);
                 if (!codes.length) return;
