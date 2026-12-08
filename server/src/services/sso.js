@@ -74,7 +74,9 @@ async function fetchUserinfo(accessToken) {
     return {
         sub: info.sub,
         email: typeof info.email === 'string' ? info.email.trim().toLowerCase() : null,
-        name: typeof info.name === 'string' ? info.name.trim() : null
+        name: typeof info.name === 'string' ? info.name.trim() : null,
+        // บทบาทในแอปนี้ที่ตั้งใน SSO admin — SUPERUSER = admin ของ KOL (ดู routes/sso.js)
+        superuser: String(info.app_role || info.appRole || '').toUpperCase() === 'SUPERUSER'
     };
 }
 

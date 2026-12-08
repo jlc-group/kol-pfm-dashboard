@@ -13,7 +13,7 @@ Updated: 2026-12-08. Owner decision: staff (admin / manager / member) sign in wi
   - SSO answers 404 for people without access to this app, which shows "no access".
 - `POST /api/auth/sso/link-start` (signed in with a password) links the current row to the SSO account. `users.id` stays the same, so roles, brands, teams, reviewer assignments and history stay with the person.
 - Admin: the Users page shows link status and can unlink (`DELETE /api/users/:id/sso`).
-- Roles, brands and teams stay in KOL; SSO is identity only.
+- Roles, brands and teams stay in KOL. Exception: SSO app role `SUPERUSER` (set in SSO admin) makes the person a KOL admin on SSO sign-in or link. It only promotes; removing admin is done on the Users page.
 
 ## Settings
 

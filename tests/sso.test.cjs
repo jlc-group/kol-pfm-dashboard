@@ -337,6 +337,30 @@ test('admin: รายชื่อผู้ใช้บอก sso_linked ไม�
     assert.equal(again.status, 409);
 });
 
+test('SSO app role SUPERUSER = admin ของ KOL: คนใหม่ได้ admin ใช้งานได้ทันที · คนเดิมถูกยกเป็น admin · ไม่ลดสิทธิ์', async () => {
+    CODES.set('su1', { sub: 'sub-boss', email: 'boss@jlcgroup.co', name: 'Boss', app_role: 'SUPERUSER' });
+    const r = await callback({ ...(await startLogin()), code: 'su1' });
+    const boss = ACCOUNTS[r.claims.id];
+    assert.equal(boss.role, 'admin');
+    assert.equal(boss.status, 'active');
+    const kols = await fetch(base + '/api/users', { headers: { Authorization: `Bearer ${r.token}` } });
+    assert.equal(kols.status, 200, 'admin จาก SSO เปิดหน้า admin ได้');
+    // คนเดิม (manager ที่ผูกแล้ว) ล็อกอินพร้อม SUPERUSER → admin + ลงประวัติ
+    CODES.set('su2', { sub: 'sub-linked', app_role: 'SUPERUSER' });
+    await callback({ ...(await startLogin()), code: 'su2' });
+    assert.equal(ACCOUNTS[4].role, 'admin');
+    assert.ok(LOGS.some(l => l.user_id === 4 && /SUPERUSER/.test(l.summary)));
+    // ไม่มี SUPERUSER แล้ว ไม่ถูกลดสิทธิ์
+    CODES.set('su3', { sub: 'sub-linked', app_role: 'USER' });
+    await callback({ ...(await startLogin()), code: 'su3' });
+    assert.equal(ACCOUNTS[4].role, 'admin');
+    // ผูกบัญชีพร้อม SUPERUSER → ยกบัญชีเดิมเป็น admin (id เดิม)
+    const s = await startLink(2);
+    CODES.set('su4', { sub: 'sub-mook', app_role: 'SUPERUSER' });
+    assert.equal((await callback({ ...s, code: 'su4' })).linked, '1');
+    assert.equal(ACCOUNTS[2].role, 'admin');
+});
+
 test('SSO ปิดอยู่: /start และ callback ตอบ disabled · โหมด all พนักงานใช้รหัสผ่านได้ตามเดิม', async () => {
     ssoOff();
     const r = await fetch(base + '/api/auth/sso/start', { redirect: 'manual' });

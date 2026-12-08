@@ -95,6 +95,16 @@ async function createPendingUser(info) {
     throw new Error('Could not allocate username for SSO user');
 }
 
+// SSO app role SUPERUSER = admin ของ KOL (Joe สั่ง 8 ธ.ค. 2026 · แบบเดียวกับ WePartner)
+// ให้สิทธิ์จาก SSO admin ที่เดียวได้ · เพิ่มอย่างเดียว ไม่ลดสิทธิ์อัตโนมัติ (ถอด admin ทำที่หน้า Users)
+async function promoteSuperuser(user, info) {
+    if (!info.superuser || user.role === 'agency') return user;
+    if (user.role === 'admin' && (user.status || 'active') === 'active') return user;
+    await store.users.update(user.id, { role: 'admin', status: 'active' });
+    await logActivity(user, `ได้สิทธิ์ผู้ดูแลระบบจาก JLC SSO (SUPERUSER)${info.email ? ` · ${info.email}` : ''}`);
+    return { ...user, role: 'admin', status: 'active' };
+}
+
 async function logActivity(user, summary) {
     try {
         await store.activity.log({ user_id: user.id, team_id: user.team_id || null, action: 'update', project_id: null, project_name: null, summary });
@@ -148,6 +158,7 @@ router.get('/callback', async (req, res, next) => {
             if (r.error === 'has_other') return fail(res, 'has_other');
             if (!r.ok) return fail(res, 'link_denied');
             await logActivity(me, `ผูกบัญชี JLC SSO${info.email ? ` (${info.email})` : ''}`);
+            await promoteSuperuser(me, info);
             return done(res, { linked: '1' });
         }
 
@@ -159,6 +170,7 @@ router.get('/callback', async (req, res, next) => {
             user = await createPendingUser(info);
             await logActivity(user, `สมัครผ่าน JLC SSO${info.email ? ` (${info.email})` : ''} — รออนุมัติ`);
         }
+        user = await promoteSuperuser(user, info);
         res.redirect(302, `${DONE}#token=${encodeURIComponent(signLogin(user))}`);
     } catch (err) {
         // ผู้ใช้มาจากการ redirect ของเบราว์เซอร์ — ตอบเป็นหน้าแจ้งผล ไม่ใช่ JSON error
