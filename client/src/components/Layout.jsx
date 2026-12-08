@@ -9,6 +9,8 @@ import ProfileModal, { shownName } from './ProfileModal.jsx';
 import { useNavSection } from '../utils/navSection.js';
 import PageErrorBoundary from './PageErrorBoundary.jsx';
 import { preloadPages } from '../pages/lazyPages.js';
+import SsoLinkBanner from './SsoLinkBanner.jsx';
+import { useSsoConfig, usesSsoOnly } from '../auth/sso.js';
 
 // เมนูด้านซ้ายเป็นภาษาอังกฤษตามที่ทีมขอ (เนื้อหาในแต่ละหน้ายังเป็นภาษาไทย)
 const MAIN_NAV = [
@@ -43,6 +45,8 @@ const readRail = () => {
 
 export default function Layout() {
     const { user, logout, isAdmin } = useAuth();
+    // โหมด agency_only: พนักงานไม่มีรหัสผ่านใน KOL — ซ่อนปุ่มเปลี่ยนรหัส (เปลี่ยนที่ JLC SSO) · 8 ธ.ค. 2026
+    const ssoOnly = usesSsoOnly(useSsoConfig(), user);
     // หน้างานจ้างอื่น ๆ ใช้ URL /projects/:id ร่วมกับแคมเปญ KOL — หน้านั้นบอกมาเองว่าเป็นของเมนูไหน
     const navSection = useNavSection();
     // โหลดไฟล์ของหน้าอื่น ๆ ล่วงหน้าตอนเครื่องว่าง — เปลี่ยนหน้าครั้งแรกบนมือถือจะได้ไม่ค้างหน้าเดิม
@@ -235,14 +239,16 @@ export default function Layout() {
                     >
                         <Icon name="edit" size={15} /> <span className="btn-label">Edit profile</span>
                     </button>
-                    <button
-                        className="btn-changepw"
-                        onClick={() => { setNavOpen(false); setShowPw(true); }}
-                        title={rail ? 'Change password' : undefined}
-                        aria-label={rail ? 'Change password' : undefined}
-                    >
-                        <Icon name="key" size={15} /> <span className="btn-label">Change password</span>
-                    </button>
+                    {!ssoOnly && (
+                        <button
+                            className="btn-changepw"
+                            onClick={() => { setNavOpen(false); setShowPw(true); }}
+                            title={rail ? 'Change password' : undefined}
+                            aria-label={rail ? 'Change password' : undefined}
+                        >
+                            <Icon name="key" size={15} /> <span className="btn-label">Change password</span>
+                        </button>
+                    )}
                     <button
                         className="btn-logout"
                         onClick={handleLogout}
@@ -256,6 +262,7 @@ export default function Layout() {
             {showPw && <ChangePasswordModal onClose={() => setShowPw(false)} />}
             {showProfile && <ProfileModal onClose={() => setShowProfile(false)} />}
             <main id="main-content" className="content" tabIndex="-1">
+                <SsoLinkBanner />
                 {/* หน้าต่าง ๆ แยกไฟล์ — ระหว่างโหลดหน้าที่เปิดครั้งแรก เมนูด้านข้างยังอยู่ */}
                 {/* หน้าไหนพัง (เช่นโหลดไฟล์ไม่ได้) ขึ้นข้อความพร้อมปุ่มโหลดใหม่ เมนูยังอยู่ · เปลี่ยนเมนูแล้วเริ่มใหม่ */}
                 <PageErrorBoundary key={location.pathname}>

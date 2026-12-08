@@ -566,3 +566,12 @@ CREATE TABLE IF NOT EXISTS system_tokens (
     revoked_by     VARCHAR(255)
 );
 CREATE INDEX IF NOT EXISTS idx_system_tokens_scope ON system_tokens(scope) WHERE revoked_at IS NULL;
+
+-- ===== เข้าสู่ระบบด้วย JLC SSO (8 ธ.ค. 2026) =====
+-- sso_id = sub ของ JLC SSO (ผูกเข้าแถวเดิม users.id ไม่เปลี่ยน) · บัญชีที่เกิดจาก SSO ไม่มีรหัสผ่าน (password_hash = NULL)
+-- เอเจนซี่ยังใช้รหัสผ่าน · รันบนฐานที่มีอยู่แล้ว: node scripts/migrate-sso.cjs --apply
+ALTER TABLE users ADD COLUMN IF NOT EXISTS sso_id VARCHAR(64);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS sso_email VARCHAR(255);
+ALTER TABLE users ADD COLUMN IF NOT EXISTS sso_linked_at TIMESTAMPTZ;
+CREATE UNIQUE INDEX IF NOT EXISTS uq_users_sso_id ON users(sso_id) WHERE sso_id IS NOT NULL;
+ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;

@@ -4,6 +4,7 @@ const store = require('../store');
 const { authenticate, requireRole } = require('../middleware/auth');
 const { normalizeRole, STATUSES, hasBrandList } = require('../data/roles');
 const { displayName, nameKey, cleanNickname, nameTaken } = require('../data/userNames');
+const { passwordAllowedFor } = require('../services/sso');
 
 const router = express.Router();
 router.use(authenticate);
@@ -41,8 +42,26 @@ router.get('/pending-count', requireRole('admin'), async (req, res, next) => {
 // GET /api/users — รายชื่อผู้ใช้ (admin เท่านั้น)
 router.get('/', requireRole('admin'), async (req, res, next) => {
     try {
-        const data = await store.users.listWithTeam();
+        const data = (await store.users.listWithTeam()).map(u => ({ ...u, sso_linked: !!u.sso_id }));
         res.json({ status: 'success', data });
+    } catch (err) { next(err); }
+});
+
+// DELETE /api/users/:id/sso — ยกเลิกการผูก JLC SSO (admin เท่านั้น · 8 ธ.ค. 2026)
+// ใช้ตอนผูกผิดคน — คนนั้นล็อกอิน SSO ครั้งถัดไปจะได้บัญชีใหม่ (รออนุมัติ) ไม่ได้สิทธิ์ของบัญชีนี้
+router.delete('/:id/sso', requireRole('admin'), async (req, res, next) => {
+    try {
+        const target = await store.users.findById(req.params.id);
+        if (!target) return res.status(404).json({ status: 'error', message: 'ไม่พบผู้ใช้' });
+        const ok = await store.users.unlinkSso(target.id);
+        if (!ok) return res.status(409).json({ status: 'error', message: 'บัญชีนี้ยังไม่ได้ผูก JLC SSO' });
+        try {
+            await store.activity.log({
+                user_id: req.user.id, team_id: req.user.team_id, action: 'update', project_id: null, project_name: null,
+                summary: `ยกเลิกการผูก JLC SSO ของ ${displayName(target)}${target.sso_email ? ` (${target.sso_email})` : ''}`
+            });
+        } catch { /* บันทึกประวัติพลาดไม่ขวางงานหลัก */ }
+        res.json({ status: 'success', message: 'ยกเลิกการผูก JLC SSO แล้ว' });
     } catch (err) { next(err); }
 });
 
@@ -58,6 +77,10 @@ router.post('/', requireRole('admin'), async (req, res, next) => {
         if (nick.error) return res.status(400).json({ status: 'error', message: nick.error });
         const nickname = nick.value || null;
         const safeRole = normalizeRole(role);
+        // โหมด agency_only: บัญชีรหัสผ่านสร้างได้เฉพาะเอเจนซี่ · พนักงานเข้า JLC SSO เองแล้ว admin อนุมัติ (8 ธ.ค. 2026)
+        if (!passwordAllowedFor(safeRole)) {
+            return res.status(400).json({ status: 'error', message: 'บัญชีพนักงานให้เข้าด้วย JLC SSO เอง แล้วอนุมัติในหน้านี้ — สร้างพร้อมรหัสผ่านได้เฉพาะเอเจนซี่' });
+        }
         // ตรวจชื่อที่จะโชว์จริง (ไม่ใส่ชื่อที่แสดง = โชว์ชื่อเต็ม / username) ไม่ใช่แค่ช่องชื่อที่แสดง (ผลรีวิว 28 ต.ค. รอบ 2)
         const shown = displayName({ nickname, full_name, username: String(username).trim() });
         if (safeRole !== 'agency' && nameTaken(await store.users.listWithTeam(), null, shown)) {

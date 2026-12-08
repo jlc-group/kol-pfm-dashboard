@@ -25,6 +25,13 @@ async function checkDatabase() {
         query_timeout: 5000
     });
     if (!columns.rows.length) throw new Error('Performance source migration is required');
+    // JLC SSO (8 ธ.ค. 2026) — ด่าน deploy (check:production) ไม่ผ่านจนกว่าจะรัน scripts/migrate-sso.cjs --apply
+    // เวอร์ชันเดิมยังรันต่อ ไม่ล่ม (we-platform หยุดก่อน restart)
+    const sso = await pool.query({
+        text: "SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='users' AND column_name='sso_id'",
+        query_timeout: 5000
+    });
+    if (!sso.rows.length) throw new Error('JLC SSO migration is required');
 }
 
 module.exports = { checkDatabase };

@@ -8,6 +8,7 @@ import Layout from './components/Layout.jsx';
 import PageErrorBoundary from './components/PageErrorBoundary.jsx';
 import Login from './pages/Login.jsx';
 import Register from './pages/Register.jsx';
+import SsoComplete from './pages/SsoComplete.jsx';
 // หน้าอื่นแยกไฟล์ โหลดตอนเปิดหน้านั้นครั้งแรก — หน้าแรก/หน้าล็อกอินเปิดเร็วขึ้นบนมือถือ
 // (หน้าล็อกอิน/สมัครโหลดมาพร้อมกันเลย เพราะเป็นหน้าแรกที่คนส่วนใหญ่เจอ)
 import {
@@ -40,6 +41,7 @@ export default function App() {
                 <Routes>
                     <Route path="/login" element={<Login />} />
                     <Route path="/register" element={<Register />} />
+                    <Route path="/sso/complete" element={<SsoComplete />} />
                     <Route path="/agency/:token" element={<AgencyRoute><AgencyPortal /></AgencyRoute>} />
                     <Route
                         path="/"

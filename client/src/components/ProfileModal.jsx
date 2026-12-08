@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api/client.js';
 import { useAuth } from '../auth/AuthContext.jsx';
+import { useSsoConfig, usesSsoOnly } from '../auth/sso.js';
 import Icon from './Icon.jsx';
 import PasswordInput from './PasswordInput.jsx';
 
@@ -23,6 +24,8 @@ export const shownName = u => (u && (String(u.nickname || '').trim() || String(u
 // เปลี่ยนชื่อล็อกอินต้องใส่รหัสผ่านปัจจุบันยืนยัน · ส่งไปเฉพาะช่องที่เปลี่ยน · รหัสผ่านเปลี่ยนที่ปุ่ม Change password เหมือนเดิม
 export default function ProfileModal({ onClose }) {
     const { user, updateUser } = useAuth();
+    // เข้าด้วย JLC SSO = ไม่มีชื่อล็อกอิน / รหัสผ่านใน KOL ให้เปลี่ยน — แก้ได้แค่ชื่อที่แสดง (8 ธ.ค. 2026)
+    const ssoOnly = usesSsoOnly(useSsoConfig(), user);
     const startName = squash(shownName(user));   // เทียบแบบรวบช่องว่างเหมือนกันทั้ง 2 ฝั่ง — ยังไม่แตะ = ยังไม่เปลี่ยน
     const startUser = user?.username || '';
     const [f, setF] = useState({ nickname: startName, username: startUser, password: '' });
@@ -106,7 +109,7 @@ export default function ProfileModal({ onClose }) {
                             : <span className="cpw-hint">โชว์ในเมนู ช่องเลือกคนตรวจ / Owner และประวัติ · ห้ามซ้ำกับคนอื่น</span>}
                     </div>
 
-                    <div className="field">
+                    {!ssoOnly && <div className="field">
                         <label htmlFor="profile-username">ชื่อล็อกอิน (Username)</label>
                         <input id="profile-username" value={f.username} maxLength={USERNAME_MAX + 20} autoComplete="username"
                             autoCapitalize="none" spellCheck={false}
@@ -114,7 +117,7 @@ export default function ProfileModal({ onClose }) {
                         {unameErr
                             ? <span className="cpw-hint bad">{unameErr}</span>
                             : <span className="cpw-hint">ใช้ตอนเข้าสู่ระบบ · ห้ามมีช่องว่าง · ตัวพิมพ์เล็ก/ใหญ่ต้องตรงตอนล็อกอิน</span>}
-                    </div>
+                    </div>}
 
                     {/* เปลี่ยนชื่อล็อกอิน = เปลี่ยนสิ่งที่ใช้เข้าระบบ ต้องยืนยันว่าเป็นเจ้าของจริง (กันคนอื่นแก้ตอนเจ้าของลุกจากเครื่อง) */}
                     {unameChanged && (

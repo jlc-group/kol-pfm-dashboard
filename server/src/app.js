@@ -161,6 +161,7 @@ app.get('/api/stats/reports/:id', authenticate, blockPending, blockAgency, async
 });
 
 // routes
+app.use('/api/auth/sso', require('./routes/sso'));   // JLC SSO (8 ธ.ค. 2026)
 app.use('/api/auth', require('./routes/auth'));
 
 app.use('/api/teams', authenticate, blockPending, blockAgency, require('./routes/teams'));

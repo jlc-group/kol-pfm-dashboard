@@ -100,6 +100,32 @@ export function AuthProvider({ children }) {
         return res.user;
     }
 
+    // กลับมาจาก JLC SSO พร้อม token (หน้า /sso/complete) — โหลดข้อมูลผู้ใช้ด้วย token ใหม่
+    async function loginWithToken(token) {
+        gen.current += 1;
+        setToken(token);
+        try {
+            const res = await api('/auth/me', { signal: timeoutSignal() });
+            setUser(res.user);
+            setAuthError('');
+            return res.user;
+        } catch (e) {
+            if (getToken() === token) setToken(null);
+            setUser(null);
+            throw e;
+        } finally {
+            setConnecting(false);
+            setLoading(false);
+        }
+    }
+
+    // ผูก JLC SSO สำเร็จ — โหลดข้อมูลตัวเองใหม่ (แถบเตือนผูกบัญชีหายทันที)
+    async function refreshUser() {
+        const res = await api('/auth/me', { signal: timeoutSignal() });
+        if (res && res.user) setUser(res.user);
+        return res && res.user;
+    }
+
     // แก้ชื่อของตัวเองสำเร็จ (ProfileModal) — ใช้ข้อมูลที่ server ตอบกลับ ชื่อในเมนูเปลี่ยนทันทีไม่ต้องรีเฟรช
     function updateUser(next) {
         if (next && user && next.id === user.id) setUser(next);
@@ -115,7 +141,7 @@ export function AuthProvider({ children }) {
     }
 
     return (
-        <AuthContext.Provider value={{ user, loading, connecting, authError, retry, login, logout, updateUser, isAdmin: user?.role === 'admin' }}>
+        <AuthContext.Provider value={{ user, loading, connecting, authError, retry, login, loginWithToken, refreshUser, logout, updateUser, isAdmin: user?.role === 'admin' }}>
             {children}
         </AuthContext.Provider>
     );

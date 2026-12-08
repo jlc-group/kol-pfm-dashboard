@@ -213,6 +213,15 @@ export default function Users() {
     }
     useEffect(() => { load(); }, []);
 
+    // ยกเลิกการผูก JLC SSO (8 ธ.ค. 2026) — ใช้ตอนผูกผิดคน · คนนั้นเข้า SSO ครั้งถัดไปจะได้บัญชีใหม่รออนุมัติ
+    async function handleUnlinkSso(u) {
+        if (!confirm(`ยกเลิกการผูก JLC SSO ของ "${u.username}"${u.sso_email ? ` (${u.sso_email})` : ''} ?
+
+เจ้าของบัญชี JLC นี้จะเข้าบัญชีนี้ด้วย SSO ไม่ได้อีก จนกว่าจะผูกใหม่`)) return;
+        try { await api(`/users/${u.id}/sso`, { method: 'DELETE' }); load(); }
+        catch (err) { alert(err.message); }
+    }
+
     async function handleDelete(u) {
         if (!confirm(`ลบผู้ใช้ "${u.username}" ?`)) return;
         try { await api(`/users/${u.id}`, { method: 'DELETE' }); load(); }
@@ -322,6 +331,10 @@ export default function Users() {
                                             )}
                                             {/* คอลัมน์ "ทีม" ถูกซ่อนไปแล้ว แต่ยังต้องเห็นบัญชีที่สร้างแคมเปญไม่ได้
                                                 (เช่นคนที่สมัครเองผ่าน /register จะไม่ได้ทีมมาตั้งแต่ต้น) */}
+                                            {/* ผูก JLC SSO แล้วหรือยัง (8 ธ.ค. 2026) — เอเจนซี่ใช้รหัสผ่าน ไม่ต้องผูก */}
+                                            {u.role !== 'agency' && (u.sso_linked
+                                                ? <div className="badge-sso on" title={u.sso_email || ''}>JLC SSO{u.sso_email ? ` · ${u.sso_email}` : ''}</div>
+                                                : <div className="badge-sso off">ยังไม่ผูก JLC SSO</div>)}
                                             {u.role !== 'agency' && !u.team_name && (
                                                 <div className="user-noteam" title="ยังไม่ได้สังกัดทีม — บัญชีนี้จะสร้างแคมเปญไม่ได้ กดปุ่มแก้ไข (✎) เพื่อเลือกทีม">
                                                     ⚠ ยังไม่มีทีม
@@ -371,6 +384,9 @@ export default function Users() {
                                             </>
                                         )}
                                         <button className="icon-btn" title="แก้ไข" onClick={() => setModal({ editing: u })}><Icon name="edit" size={16} /></button>
+                                        {u.sso_linked && (
+                                            <button className="btn-reject-sm" title="ยกเลิกการผูก JLC SSO" onClick={() => handleUnlinkSso(u)}>SSO ✕</button>
+                                        )}
                                         <button className="icon-btn danger" title="ลบ" onClick={() => handleDelete(u)}><Icon name="trash" size={16} /></button>
                                     </span>
                                 </td>

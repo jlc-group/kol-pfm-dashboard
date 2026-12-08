@@ -146,10 +146,32 @@ const users = {
                 return clone(safe);
             });
     },
-    async create({ username, password_hash, full_name, nickname, role, team_id, brands, agency_tokens, status }) {
+    async findBySsoId(ssoId) {
+        const u = ssoId ? db.users.find(u => u.sso_id === String(ssoId)) : null;
+        return u ? clone(attachTeamName(u)) : null;
+    },
+    async linkSso(id, { sso_id, sso_email }) {
+        const u = db.users.find(u => u.id === Number(id));
+        if (!u || !sso_id) return { error: 'not_found' };
+        if (u.sso_id && u.sso_id !== String(sso_id)) return { error: 'has_other' };
+        if (db.users.some(x => x.sso_id === String(sso_id) && x.id !== u.id)) return { error: 'already_linked' };
+        if (u.sso_id === String(sso_id)) return { ok: true };
+        u.sso_id = String(sso_id); u.sso_email = sso_email || null; u.sso_linked_at = now(); u.updated_at = now();
+        persist();
+        return { ok: true };
+    },
+    async unlinkSso(id) {
+        const u = db.users.find(u => u.id === Number(id));
+        if (!u || !u.sso_id) return false;
+        u.sso_id = null; u.sso_email = null; u.sso_linked_at = null; u.updated_at = now();
+        persist();
+        return true;
+    },
+    async create({ username, password_hash, full_name, nickname, role, team_id, brands, agency_tokens, status, sso_id, sso_email }) {
         if (db.users.some(u => u.username === username)) throw duplicateError('มี username นี้อยู่แล้ว');
         const row = {
-            id: nextId('users'), username, password_hash,
+            ...(sso_id ? { sso_id: String(sso_id), sso_email: sso_email || null, sso_linked_at: now() } : {}),
+            id: nextId('users'), username, password_hash: password_hash || null,
             full_name: full_name || null, nickname: nickname || null,
             role: role || 'member',
             // pending = สมัครเองแล้วรออนุมัติ · active = ใช้งานได้ · rejected = ปฏิเสธ

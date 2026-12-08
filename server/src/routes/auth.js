@@ -4,6 +4,7 @@ const jwt = require('jsonwebtoken');
 const store = require('../store');
 const { authenticate } = require('../middleware/auth');
 const { displayName, nameKey, cleanNickname, cleanUsername, nameTaken, usernameTaken } = require('../data/userNames');
+const { passwordMode, passwordAllowedFor } = require('../services/sso');
 
 const router = express.Router();
 
@@ -11,6 +12,10 @@ const router = express.Router();
 // สมัครแล้วยังเข้าใช้อะไรไม่ได้เลยจนกว่าจะอนุมัติ (status = pending)
 router.post('/register', async (req, res, next) => {
     try {
+        // เปิด JLC SSO เต็มตัวแล้ว — คนใหม่เข้าด้วย SSO ครั้งแรกแล้วรออนุมัติแทน (8 ธ.ค. 2026)
+        if (passwordMode() === 'agency_only') {
+            return res.status(410).json({ status: 'error', message: 'สมัครด้วยรหัสผ่านปิดแล้ว — กด "เข้าด้วย JLC SSO" ที่หน้าเข้าสู่ระบบ แล้วรอผู้ดูแลอนุมัติ' });
+        }
         const { username, password, full_name } = req.body || {};
         if (!username || !password) {
             return res.status(400).json({ status: 'error', message: 'กรุณากรอกชื่อผู้ใช้และรหัสผ่าน' });
@@ -45,9 +50,14 @@ router.post('/login', async (req, res, next) => {
             return res.status(401).json({ status: 'error', message: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
         }
 
-        const isMatch = await bcrypt.compare(password, user.password_hash);
+        // บัญชีที่เกิดจาก JLC SSO ไม่มีรหัสผ่าน (password_hash = NULL) — ตอบเหมือนรหัสผิด ไม่ใช่ 500
+        const isMatch = !!user.password_hash && await bcrypt.compare(String(password), user.password_hash);
         if (!isMatch) {
             return res.status(401).json({ status: 'error', message: 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง' });
+        }
+        // โหมด agency_only: รหัสผ่านใช้ได้เฉพาะเอเจนซี่ · พนักงานเข้าด้วย JLC SSO (ตรวจหลังรหัสถูก — ไม่บอกใบ้ว่ามี username นี้)
+        if (!passwordAllowedFor(user.role)) {
+            return res.status(403).json({ status: 'error', code: 'USE_SSO', message: 'บัญชีพนักงานต้องเข้าด้วย JLC SSO — กดปุ่ม "เข้าด้วย JLC SSO"' });
         }
 
         const token = jwt.sign(
@@ -69,7 +79,9 @@ router.post('/login', async (req, res, next) => {
                 brands: user.brands || [],
                 agency_tokens: user.agency_tokens || [],
                 team_id: user.team_id,
-                team_name: user.team_name
+                team_name: user.team_name,
+                sso_linked: !!user.sso_id,
+                has_password: true
             }
         });
     } catch (err) {
@@ -83,7 +95,7 @@ router.get('/me', authenticate, async (req, res, next) => {
         const user = await store.users.findById(req.user.id);
         if (!user) return res.status(404).json({ status: 'error', message: 'ไม่พบผู้ใช้' });
         const { password_hash, ...safe } = user;
-        res.json({ status: 'success', user: safe });
+        res.json({ status: 'success', user: { ...safe, sso_linked: !!user.sso_id, has_password: !!password_hash } });
     } catch (err) {
         next(err);
     }
@@ -106,6 +118,9 @@ router.put('/password', authenticate, async (req, res, next) => {
         const user = await store.users.findById(req.user.id);
         if (!user || !user.is_active) {
             return res.status(404).json({ status: 'error', message: 'ไม่พบผู้ใช้' });
+        }
+        if (!user.password_hash || !passwordAllowedFor(user.role)) {
+            return res.status(403).json({ status: 'error', message: 'บัญชีนี้เข้าด้วย JLC SSO — เปลี่ยนรหัสผ่านที่ JLC SSO' });
         }
 
         // ยืนยันรหัสเดิมก่อนเสมอ — กันคนอื่นมาเปลี่ยนรหัสตอนเจ้าของลุกจากเครื่อง
@@ -162,6 +177,10 @@ router.put('/profile', authenticate, async (req, res, next) => {
 
         // ยืนยันรหัสก่อนตรวจชื่อซ้ำ — คนที่ไม่รู้รหัสจะไล่ลองว่ามีชื่อล็อกอินไหนอยู่ในระบบไม่ได้
         if (fields.username) {
+            // ชื่อล็อกอินใช้กับรหัสผ่านเท่านั้น — บัญชีที่เข้าด้วย JLC SSO ไม่มีให้เปลี่ยน
+            if (!me.password_hash || !passwordAllowedFor(me.role)) {
+                return res.status(403).json({ status: 'error', message: 'บัญชีนี้เข้าด้วย JLC SSO — แก้ได้เฉพาะชื่อที่แสดง' });
+            }
             if (!body.current_password) {
                 return res.status(400).json({ status: 'error', message: 'กรุณาใส่รหัสผ่านปัจจุบันเพื่อยืนยันการเปลี่ยนชื่อล็อกอิน' });
             }
@@ -201,7 +220,7 @@ router.put('/profile', authenticate, async (req, res, next) => {
 
         const fresh = await store.users.findById(me.id);
         const { password_hash, ...safe } = fresh || {};
-        res.json({ status: 'success', user: safe });
+        res.json({ status: 'success', user: { ...safe, sso_linked: !!(fresh && fresh.sso_id) } });
     } catch (err) {
         next(err);
     }

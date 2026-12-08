@@ -61,15 +61,60 @@ const users = {
             });
     },
 
-    async create({ username, password_hash, full_name, nickname, role, team_id, brands, agency_tokens, status }) {
+    // ผูกกับบัญชี JLC SSO แล้วหรือยัง — sub ของ SSO (8 ธ.ค. 2026)
+    async findBySsoId(ssoId) {
+        if (!ssoId) return null;
+        const r = await query(`${SELECT_WITH_TEAM} WHERE u.sso_id = $1`, [String(ssoId)]);
+        const u = r.rows[0];
+        return u ? clone({ ...u }) : null;
+    },
+
+    // ผูกบัญชี SSO เข้าแถวเดิม (users.id ไม่เปลี่ยน — คนตรวจ / ผู้สร้าง / ประวัติ อ้าง id นี้)
+    // คืน { ok } | { error: 'not_found' | 'already_linked' (sub นี้เป็นของคนอื่น) | 'has_other' (บัญชีนี้ผูก sub อื่นอยู่) }
+    async linkSso(id, { sso_id, sso_email }) {
+        const n = intId(id);
+        if (n === null || !sso_id) return { error: 'not_found' };
+        try {
+            return await withTransaction(async (client) => {
+                const cur = (await client.query(`SELECT id, sso_id FROM users WHERE id = $1 FOR UPDATE`, [n])).rows[0];
+                if (!cur) return { error: 'not_found' };
+                if (cur.sso_id && cur.sso_id !== String(sso_id)) return { error: 'has_other' };
+                const other = await client.query(`SELECT 1 FROM users WHERE sso_id = $1 AND id <> $2`, [String(sso_id), n]);
+                if (other.rows.length) return { error: 'already_linked' };
+                if (cur.sso_id === String(sso_id)) return { ok: true };
+                await client.query(
+                    `UPDATE users SET sso_id = $1, sso_email = $2, sso_linked_at = $3, updated_at = $3 WHERE id = $4`,
+                    [String(sso_id), sso_email || null, now(), n]);
+                return { ok: true };
+            });
+        } catch (err) {
+            // จังหวะพอดีอีกคนผูก sub เดียวกัน — unique index ตัดสิน
+            if (err && err.code === '23505') return { error: 'already_linked' };
+            throw err;
+        }
+    },
+
+    async unlinkSso(id) {
+        const n = intId(id);
+        if (n === null) return false;
+        const r = await query(
+            `UPDATE users SET sso_id = NULL, sso_email = NULL, sso_linked_at = NULL, updated_at = $1 WHERE id = $2 AND sso_id IS NOT NULL`,
+            [now(), n]);
+        return r.rowCount > 0;
+    },
+
+    async create({ username, password_hash, full_name, nickname, role, team_id, brands, agency_tokens, status, sso_id, sso_email }) {
         const dup = await query(`SELECT 1 FROM users WHERE username = $1`, [username]);
         if (dup.rows.length) throw duplicateError('มี username นี้อยู่แล้ว');
         const at = now();
+        // บัญชีที่เกิดจาก JLC SSO ไม่มีรหัสผ่าน (password_hash = NULL) · ใส่คอลัมน์ sso_* เฉพาะตอนมีค่า
+        const sso = sso_id ? { sso_id: String(sso_id), sso_email: sso_email || null, sso_linked_at: at } : {};
         let row;
         try {
             row = await insertRow('users', {
+                ...sso,
                 username,
-                password_hash,
+                password_hash: password_hash || null,
                 full_name: full_name || null,
                 nickname: nickname || null,
                 role: role || 'member',
