@@ -22,6 +22,7 @@ const {
 const { soloInput, buildSoloGroup, soloPersons, soloAccountsText, soloName, soloDeleteBlock } = require('../store/soloKol');
 const timelineRules = require('../store/campaignTimeline');   // ไทม์ไลน์ล็อก + สินค้าพร้อมส่ง (30 พ.ย. 2026)
 const { isMixedTier, mixedTierError } = require('../data/tiers');
+const { entryAccountName } = require('../data/accountLink');   // ชื่อ Account มาจากลิงก์ตอนเพิ่มรายชื่อ (8 ธ.ค. 2026)
 const { displayName, nameKey } = require('../data/userNames');   // ชื่อคนบันทึก = ชื่อที่แสดงก่อน (เจ้าของบัญชีตั้งเองได้ 28 ต.ค. 2026)
 const { canUseMyWork } = require('../data/roles');
 const { normalizeAssign } = require('../data/reviewers');
@@ -1633,9 +1634,13 @@ router.post('/:id/submissions', async (req, res, next) => {
         if (!check.ok) return res.status(check.code).json({ status: 'error', message: check.message });
         if (isSoloProject(check.project)) return res.status(400).json({ status: 'error', message: SOLO_ONLY_MSG });
         // tier: แถวกรอกในกล่อง (TeamAddRows 6 ต.ค. 2026) ส่งมา · หน้าต่างเดิมไม่ส่ง = ว่างตามเดิม
-        const { account_name, platform, product, agency, budget, link_account, followers, group_key, content_type, tier } = req.body;
-        if (!account_name) return res.status(400).json({ status: 'error', message: 'กรุณาระบุชื่อ Account' });
+        const { platform, product, agency, budget, link_account, followers, group_key, content_type, tier } = req.body;
+        // TikTok / Instagram / Lemon8: ชื่อ Account = @ชื่อ ในลิงก์เสมอ (ไม่สนชื่อที่ส่งมา · ลิงก์ต้องอ่านชื่อได้) · Facebook = ชื่อที่พิมพ์มา (8 ธ.ค. 2026)
+        const named = entryAccountName(platform, req.body.account_name, link_account);
+        if (!named.error && !named.name) return res.status(400).json({ status: 'error', message: 'กรุณาระบุชื่อ Account' });
         if (isMixedTier(tier)) return mixedTierError(res);   // "คละ Tier" เป็นค่าของกลุ่ม ไม่ใช่ Tier ของคน (data/tiers.js)
+        if (named.error) return res.status(400).json({ status: 'error', message: named.error });
+        const account_name = named.name;
         const proj = await store.projects.findByIdFull(req.params.id);
         const grp = ((proj && proj.ad_groups) || []).find(g => g.key === group_key);
         const rows = await store.submissions.addPerson({

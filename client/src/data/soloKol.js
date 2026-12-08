@@ -1,7 +1,7 @@
 // KOL รายคน — จ้าง KOL เดี่ยวโดยไม่ต้องสร้างแคมเปญ (ผู้ใช้สั่ง 30 ก.ย. 2026) · ตรรกะล้วน ทดสอบได้โดยไม่ต้องเปิดเบราว์เซอร์
 // ตัวเลือกต้องตรงกับ server/src/store/soloKol.js (tests/solo-kol-client.test.cjs เทียบให้)
 // รอบ 4 (1 ต.ค. 2026): 1 การจ้างเลือกได้หลาย Platform — บัญชี / ค่าตัว / ข้อมูลยิงแอด แยกต่อ Platform · จำนวนคลิปเท่ากันทุก Platform
-import { detectSocial, SOCIAL_OTHER } from './talentSocials.js';
+import { detectSocial, SOCIAL_OTHER, nameFromLink, accountHandleOf } from './talentSocials.js';
 
 export const SOLO_PLATFORMS = ['TikTok', 'Instagram', 'Facebook', 'Lemon8', 'X', 'YouTube'];
 export const SOLO_TIERS = ['Nano 1k - 10k', 'Micro 10k - 100k', 'Macro 100k - 1M', 'Mega 1M+'];
@@ -80,13 +80,31 @@ export function accWithLink(acc, platform, text) {
     return { ...next, account_name: det.handle, autoName: det.handle };
 }
 // คำใต้ช่องลิงก์ช่อง: ยังว่าง = บอกว่าใส่ลิงก์แล้วชื่อขึ้นเอง · ลิงก์ของ Platform อื่น / อ่านชื่อไม่ได้ = บอกเหตุที่ไม่เติม · อื่น ๆ = ''
-export function soloLinkHint(platform, text) {
+// locked = ชื่อบัญชีล็อกตามลิงก์อยู่ (soloNameLocked) → บอกว่าชื่อมาจากลิงก์
+export function soloLinkHint(platform, text, locked = false) {
     const t = String(text || '').trim();
     if (!t) return 'ใส่ลิงก์แล้วชื่อบัญชีขึ้นให้เอง';
     const det = detectSocial(t);
     if (det && det.platform !== SOCIAL_OTHER && det.platform !== platform) return `ลิงก์นี้เป็นของ ${det.platform} ไม่ใช่ ${platform}`;
     if (det && det.platform === platform && !det.handle) return 'อ่านชื่อบัญชีจากลิงก์นี้ไม่ได้ (ลิงก์ย่อ / ลิงก์โพสต์) — พิมพ์ชื่อเอง';
+    if (locked) return 'ชื่อบัญชีมาจากลิงก์นี้ — แก้ชื่อทีหลังได้ที่ปุ่มแก้ไข';
     return '';
+}
+// ===== ตอนเพิ่ม KOL รายคน (ไม่ใช่แก้ไข) — ชื่อบัญชีมาจากลิงก์ (ผู้ใช้สั่ง 8 ธ.ค. 2026 · กันพิมพ์ชื่อผิด/ไม่ตรงลิงก์) =====
+// TikTok / Instagram / Lemon8 (talentSocials LINK_NAME_PLATFORMS) + ลิงก์อ่าน @ชื่อ ได้ = ชื่อ = @ชื่อ ในลิงก์ ช่องชื่อล็อก
+// ไม่มีลิงก์ / ลิงก์อ่านชื่อไม่ได้ = พิมพ์ชื่อเองเหมือนเดิม (KOL รายคนไม่บังคับลิงก์) · ฟอร์มแก้ไขใช้ accWithLink เดิม (แก้ชื่อเองได้)
+// server ทำแบบเดียวกัน (server/src/store/soloKol.js soloInput ตอนไม่ใช่ editing)
+export const soloNameLocked = (platform, text) => nameFromLink(platform) && !!accountHandleOf(platform, text);
+export function accWithLinkEntry(acc, platform, text) {
+    if (!nameFromLink(platform)) return accWithLink(acc, platform, text);
+    const a = acc || {};
+    const handle = accountHandleOf(platform, text);
+    if (handle) return { ...a, link_account: text, account_name: handle, autoName: handle };
+    // อ่านชื่อไม่ได้: ชื่อที่ระบบเคยเติมให้ล้างทิ้ง (ไม่ค้างชื่อของลิงก์เก่า) · ชื่อที่พิมพ์เองคงไว้
+    const name = String(a.account_name || '');
+    return name.trim() && name !== a.autoName
+        ? { ...a, link_account: text }
+        : { ...a, link_account: text, account_name: '', autoName: '' };
 }
 
 export function soloDuplicateAccounts(kols, platforms) {

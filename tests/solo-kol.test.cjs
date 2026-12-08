@@ -104,8 +104,10 @@ test('soloInput: เลือกหลาย Platform · เรียงตา�
 
 test('soloInput: ข้อผิดพลาดของช่องต่อ Platform ขึ้นต้นด้วยชื่อ Platform · ช่องร่วมใช้ข้อความเดิม', () => {
     assert.equal(errOf({ ...MULTI, platforms: [TT, { ...IG, content_type: 'Review' }] }), 'Instagram: เลือก Campaign (Awareness / Engagement / Reels)');
-    assert.match(errOf(withPlat(TT, { account_name: '  ' })), /^TikTok: .*ชื่อบัญชี KOL/);
-    assert.match(errOf(withPlat(TT, { account_name: '@@@' })), /^TikTok: .*ชื่อบัญชี KOL/);
+    assert.match(errOf(withPlat(TT, { account_name: '  ', link_account: '' })), /^TikTok: .*ชื่อบัญชี KOL/);
+    assert.match(errOf(withPlat(TT, { account_name: '@@@', link_account: '' })), /^TikTok: .*ชื่อบัญชี KOL/);
+    // แก้ไข: ชื่อไม่มาจากลิงก์ (แก้ชื่อเองได้) — ชื่อว่างยัง error แม้ลิงก์อ่านชื่อได้
+    assert.match(errOf(withPlat(TT, { account_name: '  ' }), { editing: true }), /^TikTok: .*ชื่อบัญชี KOL/);
     assert.match(errOf(withPlat(TT, { tier: '' })), /^TikTok: .*Tier/);
     assert.match(errOf(withPlat(TT, { content_type: '' })), /^TikTok: .*Content Type/);
     assert.match(errOf(withPlat(TT, { link_account: 'www.tiktok.com/x' })), /^TikTok: ลิงก์ช่อง/);
@@ -197,7 +199,7 @@ test('soloInput: หน้าเว็บรุ่นเก่า (ข้อม�
 // ---------------------------------------------------------------- กลุ่มโฆษณา (อ่านด้วยตัวอ่านเดิมของระบบได้ ทุก Platform)
 const ALL6 = () => inputOf({ ...BASE, clips: 2, clip_names: ['A', 'B'], contact_mode: 'agency', agency: 'Star Model',
     platforms: solo.SOLO_PLATFORMS.map((platform, k) => ({
-        ...TT, platform, account_name: 'acc' + k, fee: k * 1000,
+        ...TT, platform, account_name: 'acc' + k, link_account: '', fee: k * 1000,
         content_type: { Facebook: 'Awareness', Instagram: 'Reels' }[platform] || 'Review',
         media_type: k % 2 ? 'Photo' : 'VDO', content_format: 'F' + k
     })) });

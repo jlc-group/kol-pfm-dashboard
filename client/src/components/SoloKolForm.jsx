@@ -10,7 +10,7 @@ import { CONTENT_FORMATS } from '../data/contentFormats.js';
 import {
     SOLO_PLATFORMS, SOLO_TIERS, SOLO_MEDIA, SOLO_CODE_EXPIRE, SOLO_MAX_CLIPS,
     tierFromFollowers, baht, soloPlatformOrder, soloAccountsOf, soloPlatformsOf, soloDuplicateAccounts, isOldServerError, OLD_SERVER_TEXT,
-    accWithLink, soloLinkHint
+    accWithLink, soloLinkHint, accWithLinkEntry, soloNameLocked
 } from '../data/soloKol.js';
 
 // ฟอร์ม "เพิ่ม KOL รายคน" — จ้าง KOL เดี่ยวโดยไม่ต้องสร้างแคมเปญ (ผู้ใช้สั่ง 30 ก.ย. 2026)
@@ -535,18 +535,23 @@ export default function SoloKolForm({ onClose, onSaved, project = null, clipName
                                         const a = accOf(ki, p);
                                         const at = `${ki}_${p}`;
                                         const fid = s => id(`${s}-${x.key}-${p}`);
+                                        // ตอนเพิ่ม: TikTok / Instagram / Lemon8 ที่ลิงก์อ่าน @ชื่อ ได้ = ชื่อมาจากลิงก์ ช่องชื่อล็อก (8 ธ.ค. 2026)
+                                        // แก้ไข = แก้ชื่อเองได้เหมือนเดิม
+                                        const nameLocked = !editing && soloNameLocked(p, a.link_account);
                                         return (
                                             <div className="solo-kcard-acc" key={p} role={kmulti ? 'group' : undefined} aria-label={kmulti ? p : undefined}>
                                                 <div className="solo-kcard-plat" aria-hidden="true">{p}</div>
                                                 <div className="qf-row2">
                                                     <Field label="ชื่อบัญชี" req err={E['acc_' + at]} htmlFor={fid('acc')}>
                                                         <input id={fid('acc')} value={a.account_name} maxLength={200} autoComplete="off"
-                                                            autoFocus={ki === 0 && p === kp[0]}
+                                                            autoFocus={ki === 0 && p === kp[0]} readOnly={nameLocked}
+                                                            className={nameLocked ? 'name-from-link' : undefined}
+                                                            title={nameLocked ? 'ชื่อบัญชีมาจากลิงก์ช่อง (แก้ชื่อทีหลังได้ที่ปุ่มแก้ไข)' : undefined}
                                                             onChange={e => upAcc(ki, p, { account_name: e.target.value })} placeholder="@ชื่อบัญชี" />
                                                     </Field>
-                                                    <Field label="ลิงก์ช่อง" err={E['link_' + at]} htmlFor={fid('link')} hint={soloLinkHint(p, a.link_account)}>
+                                                    <Field label="ลิงก์ช่อง" err={E['link_' + at]} htmlFor={fid('link')} hint={soloLinkHint(p, a.link_account, nameLocked)}>
                                                         <input id={fid('link')} value={a.link_account} maxLength={1000} autoComplete="off"
-                                                            onChange={e => { const v = e.target.value; upKolAcc(ki, p, x => accWithLink(x, p, v)); }}
+                                                            onChange={e => { const v = e.target.value; upKolAcc(ki, p, x => (editing ? accWithLink(x, p, v) : accWithLinkEntry(x, p, v))); }}
                                                             placeholder={LINK_PH[p] || 'https://...'} />
                                                     </Field>
                                                 </div>

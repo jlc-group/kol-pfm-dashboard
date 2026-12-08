@@ -328,7 +328,8 @@ test('agency routes never write KOL fees', async () => {
     user({ role: 'agency', agency_tokens: ['tok1'] });
 
     // ส่งรายชื่อ (ทีละคน / หลายคน): ค่าตัวที่แท็บเก่าส่งมาไม่ถูกใช้ แถวใหม่เริ่มที่ 0 เสมอ
-    const one = await send('/api/agency/tok1', 'POST', { account_name: 'kol', budget: 9000, platform: 'TikTok' });
+    // TikTok ต้องมีลิงก์ที่อ่านชื่อได้ (ชื่อ Account มาจากลิงก์ · 8 ธ.ค. 2026)
+    const one = await send('/api/agency/tok1', 'POST', { account_name: 'kol', budget: 9000, platform: 'TikTok', link_account: 'https://www.tiktok.com/@kol' });
     assert.equal(one.status, 201);
     assert.equal(added[0].budget, 0);
     const oneBody = await one.json();

@@ -16,7 +16,8 @@ import {
     tiersOf, productsFor, quotaOf, contentCells, cellKeyOf, cellKey, productKolProgress, conceptOneLine
 } from '../data/adGroups.js';
 import CartTag from '../components/CartTag.jsx';
-import { accountLinkProblem, accountLinkShort, accountLinkPlaceholder, normalizeAccountLink, rowWithAccountLink, platformOfUrl } from '../data/talentSocials.js';
+import { accountLinkProblem, accountLinkPlaceholder, normalizeAccountLink, rowWithAccountLink, platformOfUrl,
+    entryLinkProblem, entryLinkShort, entryRowWithLink, entryAccountName, nameFromLink } from '../data/talentSocials.js';
 import { collapseByPerson, countPeople } from '../data/clips.js';
 import { NO_GROUP, normalizeGroupSel, groupFilterOptions } from '../data/groupFilter.js';
 import ProductFilter from '../components/ProductFilter.jsx';
@@ -182,12 +183,14 @@ function SavedGridRow({ s, n, group, agencyName, boxType = null, showMeta = fals
             <div className={'ag-add-row ag-saved-row' + (s.team_note ? ' has-note' : '')}>
                 <div className="atr-name">
                     <span className="atr-num done">{n}</span>
-                    <span className="ag-saved-name">{s.account_name}</span>
+                    <span className="ag-saved-name" title={s.account_name}>{s.account_name}</span>
                     {clips.length > 1 && <span className="ag-clip-chip" title={clips.map(c => c.clip_name || `คลิป ${c.clip_no}`).join(" · ")}>{clips.length} คลิป</span>}
                     <span className={`status ${st.cls} ag-saved-status`}>{st.label}</span>
                     {/* ปกติ Platform/Content Type ดูจากหัวกล่องอยู่แล้ว — โชว์ในแถวเฉพาะกล่องที่ยังไม่ระบุ */}
                     {showMeta && <span className="ag-saved-meta">{s.platform || '—'}</span>}
                 </div>
+                {/* LINK ACCOUNT ต่อจาก NAME (8 ธ.ค. 2026) — ตรงกับแถวกรอกรายชื่อ */}
+                <span className="ag-saved-cell">{s.link_account ? <a href={s.link_account} target="_blank" rel="noreferrer"><Icon name="eye" size={14} /> ลิงก์</a> : '—'}</span>
                 {/* Content Type กับ Style คนละเรื่องกัน แยกคอลัมน์ไม่ให้อ่านสับสน */}
                 <span className="ag-saved-cell ag-ctype-cell">
                     {ctype
@@ -206,7 +209,6 @@ function SavedGridRow({ s, n, group, agencyName, boxType = null, showMeta = fals
                 <span className="ag-saved-cell"><ProductSummary value={s.product} max={2} /></span>
                 {!agencyName && <span className="ag-saved-cell">{s.agency || '—'}</span>}
                 {/* ไม่มีคอลัมน์ค่าตัว — ทีมกรอกที่หน้าแคมเปญ · เพิ่ม/ลดเซลล์ต้องแก้ grid-template ของ .ag-add-row ใน index.css ด้วย */}
-                <span className="ag-saved-cell">{s.link_account ? <a href={s.link_account} target="_blank" rel="noreferrer"><Icon name="eye" size={14} /> ลิงก์</a> : '—'}</span>
                 <div className="atr-action">
                     <button type="button" className="atr-edit" title="แก้ไขข้อมูล" onClick={() => onEdit(s)}><Icon name="edit" size={14} /></button>
                     <button type="button" className="atr-del" title="ลบรายชื่อนี้ออก" onClick={() => onDelete(s)}><Icon name="trash" size={14} /></button>
@@ -272,9 +274,11 @@ function TypeBox({ token, group, platform, contentType, saved, total, quota, age
         return () => clearTimeout(timer);
     }, [savedNote]);
     const upRow = (i, k, v) => setRows(rs => rs.map((x, idx) => idx === i ? { ...x, [k]: v } : x));
-    // ใส่ลิงก์ช่อง → เติมชื่อ Account ให้เอง (ไม่ทับชื่อที่พิมพ์เอง) · ลิงก์ต้องเป็นของ Platform กล่องนี้ (18 พ.ย. 2026)
-    const upLink = (i, v) => setRows(rs => rs.map((x, idx) => idx === i ? rowWithAccountLink(x, platform, v) : x));
-    const linkProblem = en => accountLinkProblem(platform, en.link_account);
+    // ใส่ลิงก์ช่อง → ชื่อ Account ขึ้นจากลิงก์ · ลิงก์ต้องเป็นของ Platform กล่องนี้ (18 พ.ย. 2026)
+    // TikTok / Instagram / Lemon8: ชื่อมาจากลิงก์เท่านั้น ช่องชื่อล็อก + ลิงก์ต้องอ่าน @ชื่อ ได้ (8 ธ.ค. 2026 · แก้ชื่อทีหลังได้ที่ปุ่มแก้ไข)
+    const lockName = nameFromLink(platform);
+    const upLink = (i, v) => setRows(rs => rs.map((x, idx) => idx === i ? entryRowWithLink(x, platform, v) : x));
+    const linkProblem = en => entryLinkProblem(platform, en.link_account);
     const addRow = () => setRows(rs => [...rs, blank()]);
     const removeRow = i => setRows(rs => rs.filter((_, idx) => idx !== i));
     // ช่องที่ยังไม่ได้กรอกในแถวนี้ — ใช้ทั้งปิดปุ่ม ✓ และบอกใน tooltip ว่าขาดอะไร
@@ -284,7 +288,8 @@ function TypeBox({ token, group, platform, contentType, saved, total, quota, age
     const filled = v => String(v ?? '').trim() !== '';
     const missingOf = en => {
         const miss = [];
-        if (!filled(en.account_name)) miss.push('ชื่อ Account');
+        // ชื่อมาจากลิงก์ = ไม่ต้องบอกขาดชื่อ (ช่องเตือนลิงก์ / "ขาด Link Account" บอกแทน)
+        if (!lockName && !filled(en.account_name)) miss.push('ชื่อ Account');
         if (tierOpts.length > 1 && !filled(en.tier)) miss.push('Tier');
         if (!filled(en.followers)) miss.push('ยอดฟอล');
         if (prodOpts.length > 0 && !filled(en.product)) miss.push('Product');
@@ -299,13 +304,15 @@ function TypeBox({ token, group, platform, contentType, saved, total, quota, age
         if (miss.length) { setErr('กรอกไม่ครบ ขาด: ' + miss.join(', ')); return; }
         const lp = linkProblem(en);
         if (lp) { setErr('Link Account: ' + lp); return; }
+        const name = entryAccountName(platform, en);
+        if (!name) { setErr('กรอกไม่ครบ ขาด: ชื่อ Account'); return; }
         const tier = tierOpts.length === 1 ? tierOpts[0] : en.tier;
         setErr(''); upRow(i, 'saving', true);
         try {
             await api(`/agency/${token}`, {
                 method: 'POST',
                 body: {
-                    account_name: en.account_name.trim(), followers: Number(en.followers) || 0,
+                    account_name: name, followers: Number(en.followers) || 0,
                     // Platform กับ Content Type มาจากกล่อง ไม่ได้ให้กรอก จะได้ไม่ใส่ผิดช่อง
                     platform, content_type: contentType || null, tier: tier || null,
                     // ไม่ส่งค่าตัว — แถวใหม่เป็น 0 ไว้ก่อน ทีมกรอกค่าตัวจริงที่หน้าแคมเปญ
@@ -317,7 +324,7 @@ function TypeBox({ token, group, platform, contentType, saved, total, quota, age
             setRows(rs => rs.filter((_, idx) => idx !== i));
             // คนใหม่ไม่ตรงตัวกรองสินค้าที่เลือกอยู่ = จะไม่ขึ้นในรายการ ต้องบอกว่าบันทึกแล้ว ไม่งั้นนึกว่าไม่ติดแล้วกรอกซ้ำ
             if (matchesFilter && !matchesFilter({ product: en.product || null })) {
-                setSavedNote(`✓ บันทึก "${en.account_name.trim()}" แล้ว — ไม่ตรงสินค้าที่กรองอยู่ จึงไม่แสดงในรายการ`);
+                setSavedNote(`✓ บันทึก "${name}" แล้ว — ไม่ตรงสินค้าที่กรองอยู่ จึงไม่แสดงในรายการ`);
             }
             onReload();
         } catch (e) { setErr(e.message); upRow(i, 'saving', false); }
@@ -347,14 +354,34 @@ function TypeBox({ token, group, platform, contentType, saved, total, quota, age
             {err && <div className="alert-error">{err}</div>}
             <div className="ag-add-scroll">
                 <div className={'ag-add-grid' + (agencyName ? ' no-agency' : '')}>
-                    <div className="ag-add-head"><span>NAME</span><span>CONTENT TYPE</span><span>STYLE</span><span>TIER</span><span>FOLLOWER</span><span>PRODUCT</span>{!agencyName && <span>AGENCY</span>}<span>LINK ACCOUNT</span><span /></div>
+                    <div className="ag-add-head"><span>NAME</span><span>LINK ACCOUNT</span><span>CONTENT TYPE</span><span>STYLE</span><span>TIER</span><span>FOLLOWER</span><span>PRODUCT</span>{!agencyName && <span>AGENCY</span>}<span /></div>
                     {saved.map((s, si) => <SavedGridRow key={s.id} s={s} n={startNo + si} group={group} agencyName={agencyName} boxType={contentType} onEdit={onEdit} onDelete={onDelete} onNote={onNote} />)}
                     {rows.map((en, i) => {
                         const miss = missingOf(en);
                         const lp = linkProblem(en);
                         return (
                         <div className={'ag-add-row' + (miss.length || lp ? ' incomplete' : '')} key={i}>
-                            <div className="atr-name"><span className="atr-num">{startNo + saved.length + i}</span><input value={en.account_name} onChange={e => upRow(i, 'account_name', e.target.value)} placeholder="ชื่อ Account" onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); saveRow(i); } }} /></div>
+                            <div className="atr-name"><span className="atr-num">{startNo + saved.length + i}</span>
+                                {lockName
+                                    // ชื่อมาจากลิงก์ — ช่องล็อก (อ่านอย่างเดียว) · ยังไม่ใส่ลิงก์ = บอกให้ใส่ลิงก์
+                                    ? <input value={entryAccountName(platform, en)} readOnly className="name-from-link" tabIndex={-1}
+                                        placeholder="ใส่ลิงก์ → ชื่อขึ้นเอง" aria-label="ชื่อ Account (ขึ้นจาก Link Account)"
+                                        title="ชื่อ Account ขึ้นจาก Link Account (แก้ชื่อทีหลังได้ที่ปุ่มแก้ไข)" />
+                                    : <input value={en.account_name} onChange={e => upRow(i, 'account_name', e.target.value)} placeholder="ชื่อ Account" onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); saveRow(i); } }} />}
+                            </div>
+                            <div className="atr-link">
+                                {/* ชื่อมาจากลิงก์ = Enter ที่ช่องลิงก์บันทึกแถว (แทนช่องชื่อที่ล็อกไว้) */}
+                                <input type="url" value={en.link_account} onChange={e => upLink(i, e.target.value)}
+                                    onKeyDown={lockName ? (e => { if (e.key === 'Enter') { e.preventDefault(); saveRow(i); } }) : undefined}
+                                    placeholder={accountLinkPlaceholder(platform)} aria-label={'Link Account (' + platform + ')'}
+                                    className={lp ? 'link-bad' : undefined} aria-invalid={lp ? true : undefined}
+                                    aria-describedby={lp ? `tb-lw-${idBase}-${i}` : undefined}
+                                    title={lp || (lockName ? 'ใส่ลิงก์หน้าโปรไฟล์ — ชื่อ Account ขึ้นจากลิงก์' : 'ใส่ลิงก์ช่องแล้วชื่อ Account ขึ้นให้เอง')} />
+                                {/* ช่องแคบ: ข้อความสั้น · ข้อความเต็มอยู่ใน title และโปรแกรมอ่านจอ */}
+                                {lp && <small className="atr-link-warn" id={`tb-lw-${idBase}-${i}`} role="alert" title={lp}>
+                                    ⚠ {entryLinkShort(platform, en.link_account)}<span className="sr-only"> — {lp}</span>
+                                </small>}
+                            </div>
                             {/* Content Type กับ Style ล็อกตามกล่อง โชว์ไว้ให้เห็นว่ากรอกอยู่ช่องไหน */}
                             {contentType
                                 ? <div className="ag-fixed-cell" title={contentType + ' (ล็อกตามกล่องนี้)'}>{contentType}</div>
@@ -376,16 +403,6 @@ function TypeBox({ token, group, platform, contentType, saved, total, quota, age
                             <ProductMultiSelect value={en.product} options={prodOpts} onChange={v => upRow(i, 'product', v)} />
                             {/* ลิงก์นี้ผูกเอเจนซี่ไว้แล้ว ไม่ต้องมีช่องให้กรอกซ้ำทุกแถว */}
                             {!agencyName && <input value={en.agency} onChange={e => upRow(i, 'agency', e.target.value)} placeholder="Contact" />}
-                            <div className="atr-link">
-                                <input type="url" value={en.link_account} onChange={e => upLink(i, e.target.value)}
-                                    placeholder={accountLinkPlaceholder(platform)} aria-label={'Link Account (' + platform + ')'}
-                                    className={lp ? 'link-bad' : undefined} aria-invalid={lp ? true : undefined}
-                                    aria-describedby={lp ? `tb-lw-${idBase}-${i}` : undefined} title={lp || 'ใส่ลิงก์ช่องแล้วชื่อ Account ขึ้นให้เอง'} />
-                                {/* ช่องแคบ: ข้อความสั้น · ข้อความเต็มอยู่ใน title และโปรแกรมอ่านจอ */}
-                                {lp && <small className="atr-link-warn" id={`tb-lw-${idBase}-${i}`} role="alert" title={lp}>
-                                    ⚠ {accountLinkShort(platform, en.link_account)}<span className="sr-only"> — {lp}</span>
-                                </small>}
-                            </div>
                             <div className="atr-action">
                                 {/* กดบันทึกไม่ได้จนกว่าจะกรอกครบ + ลิงก์ตรง Platform — tooltip บอกว่าเหลือช่องไหน จะได้ไม่ต้องเดา */}
                                 <button type="button" className="atr-ok"
@@ -420,7 +437,7 @@ function LeftoverBox({ rows, group, agencyName, onEdit, onDelete, onNote, hidden
             )}
             <div className="ag-add-scroll">
                 <div className={'ag-add-grid' + (agencyName ? ' no-agency' : '')}>
-                    <div className="ag-add-head"><span>NAME</span><span>CONTENT TYPE</span><span>STYLE</span><span>TIER</span><span>FOLLOWER</span><span>PRODUCT</span>{!agencyName && <span>AGENCY</span>}<span>LINK ACCOUNT</span><span /></div>
+                    <div className="ag-add-head"><span>NAME</span><span>LINK ACCOUNT</span><span>CONTENT TYPE</span><span>STYLE</span><span>TIER</span><span>FOLLOWER</span><span>PRODUCT</span>{!agencyName && <span>AGENCY</span>}<span /></div>
                     {rows.map((s, si) => <SavedGridRow key={s.id} s={s} n={si + 1} group={group} agencyName={agencyName} showMeta onEdit={onEdit} onDelete={onDelete} onNote={onNote} />)}
                 </div>
             </div>
@@ -633,12 +650,13 @@ export default function AgencyPortal() {
                 plat = PLATFORMS.includes(fromLink) ? fromLink : '';
                 autoPlatform = plat;
             }
-            return rowWithAccountLink({ ...e, platform: plat, autoPlatform }, plat, v);
+            // TikTok / Instagram / Lemon8 = ชื่อมาจากลิงก์เท่านั้น (8 ธ.ค. 2026 · entryRowWithLink) · Platform อื่นกติกาเดิม
+            return entryRowWithLink({ ...e, platform: plat, autoPlatform }, plat, v);
         }));
     }
-    // เลือก Platform เอง → เลิกตามลิงก์ · เติมชื่อจากลิงก์ที่ใส่ไว้ใหม่ (ช่องชื่อว่าง / ชื่อที่ระบบเติม)
+    // เลือก Platform เอง → เลิกตามลิงก์ · ชื่อตามลิงก์ที่ใส่ไว้ของ Platform ใหม่ (Facebook: เติมเฉพาะช่องชื่อว่าง / ชื่อที่ระบบเติม)
     function updateEntryPlatform(i, p) {
-        setEntries(es => es.map((e, idx) => (idx !== i ? e : rowWithAccountLink({ ...e, platform: p, autoPlatform: '' }, p, e.link_account))));
+        setEntries(es => es.map((e, idx) => (idx !== i ? e : entryRowWithLink({ ...e, platform: p, autoPlatform: '' }, p, e.link_account))));
     }
     function addEntry() { setEntries(es => [...es, emptyEntry()]); }
     function removeEntry(i) { setEntries(es => es.filter((_, idx) => idx !== i)); }
@@ -648,7 +666,8 @@ export default function AgencyPortal() {
     const entryFilled = v => String(v ?? '').trim() !== '';
     function missingEntry(en) {
         const miss = [];
-        if (!entryFilled(en.account_name)) miss.push('ชื่อ Account');
+        // ชื่อมาจากลิงก์ (TikTok / Instagram / Lemon8) = ไม่ต้องบอกขาดชื่อ (ช่องเตือนลิงก์ / "ขาด Link Account" บอกแทน)
+        if (!nameFromLink(en.platform) && !entryFilled(en.account_name)) miss.push('ชื่อ Account');
         if (!entryFilled(en.platform)) miss.push('Platform');
         if (!entryFilled(en.tier)) miss.push('Tier');
         // ไม่มีคลังสินค้าก็ยังมีช่องพิมพ์เอง — บังคับได้เสมอ
@@ -662,15 +681,17 @@ export default function AgencyPortal() {
         const en = entries[i];
         const miss = missingEntry(en);
         if (miss.length) { setError('กรอกไม่ครบ ขาด: ' + miss.join(', ')); return; }
-        const lp = accountLinkProblem(en.platform, en.link_account);
+        const lp = entryLinkProblem(en.platform, en.link_account);
         if (lp) { setError('Link Account: ' + lp); return; }
+        const name = entryAccountName(en.platform, en);
+        if (!name) { setError('กรอกไม่ครบ ขาด: ชื่อ Account'); return; }
         setError('');
         updateEntry(i, 'saving', true);
         try {
             await api(`/agency/${token}`, {
                 method: 'POST',
                 body: {
-                    account_name: en.account_name.trim(),
+                    account_name: name,
                     platform: en.platform,
                     tier: en.tier || null,
                     product: en.product || null,
@@ -681,7 +702,7 @@ export default function AgencyPortal() {
             });
             // บันทึกแล้วเอาแถวออกเฉย ๆ ไม่สร้างแถวว่างใหม่ — จะกรอกคนต่อไปให้กด "เพิ่มรายชื่อ" เอง
             setEntries(es => es.filter((_, idx) => idx !== i));
-            setSavedMsg(`✓ บันทึก "${en.account_name}" แล้ว`);
+            setSavedMsg(`✓ บันทึก "${name}" แล้ว`);
             load();
             setTimeout(() => setSavedMsg(''), 3000);
         } catch (err) {
@@ -927,17 +948,33 @@ export default function AgencyPortal() {
                                 <div className="agency-tbl-scroll">
                                     <div className="agency-tbl">
                                         <div className="agency-tbl-head">
-                                            <span>NAME</span><span>PLATFORM</span><span>TIER</span><span>PRODUCT</span><span>AGENCY</span>
-                                            <span>LINK ACCOUNT</span><span className="ta-c">ACTION</span>
+                                            <span>NAME</span><span>LINK ACCOUNT</span><span>PLATFORM</span><span>TIER</span><span>PRODUCT</span><span>AGENCY</span>
+                                            <span className="ta-c">ACTION</span>
                                         </div>
                                         {entries.map((en, i) => {
                                             const miss = missingEntry(en);
-                                            const lp = accountLinkProblem(en.platform, en.link_account);
+                                            const lp = entryLinkProblem(en.platform, en.link_account);
+                                            const lockName = nameFromLink(en.platform);
+                                            const shownName = lockName ? entryAccountName(en.platform, en) : en.account_name;
                                             return (
                                             <div className={'agency-tbl-row' + (miss.length || lp ? ' incomplete' : '')} key={i}>
                                                 <div className="atr-name">
-                                                    <Avatar name={en.account_name || '?'} size={38} />
-                                                    <input value={en.account_name} onChange={e => updateEntry(i, 'account_name', e.target.value)} placeholder="ชื่อ Account" />
+                                                    <Avatar name={shownName || '?'} size={38} />
+                                                    {lockName
+                                                        // TikTok / Instagram / Lemon8: ชื่อมาจากลิงก์ — ช่องล็อก (8 ธ.ค. 2026 · แก้ชื่อทีหลังได้ที่ปุ่มแก้ไข)
+                                                        ? <input value={shownName} readOnly className="name-from-link" tabIndex={-1}
+                                                            placeholder="ใส่ลิงก์ → ชื่อขึ้นเอง" aria-label="ชื่อ Account (ขึ้นจาก Link Account)"
+                                                            title="ชื่อ Account ขึ้นจาก Link Account (แก้ชื่อทีหลังได้ที่ปุ่มแก้ไข)" />
+                                                        : <input value={en.account_name} onChange={e => updateEntry(i, 'account_name', e.target.value)} placeholder="ชื่อ Account" />}
+                                                </div>
+                                                <div className="atr-link">
+                                                    <input type="url" value={en.link_account} onChange={e => updateEntryLink(i, e.target.value)}
+                                                        placeholder={accountLinkPlaceholder(en.platform)} className={lp ? 'link-bad' : undefined}
+                                                        aria-invalid={lp ? true : undefined} aria-describedby={lp ? 'ent-lw-' + i : undefined}
+                                                        title={lp || (lockName ? 'ใส่ลิงก์หน้าโปรไฟล์ — ชื่อ Account ขึ้นจากลิงก์' : 'ใส่ลิงก์ช่องแล้วชื่อ Account ขึ้นให้เอง')} />
+                                                    {lp && <small className="atr-link-warn" id={'ent-lw-' + i} role="alert" title={lp}>
+                                                        ⚠ {entryLinkShort(en.platform, en.link_account)}<span className="sr-only"> — {lp}</span>
+                                                    </small>}
                                                 </div>
                                                 <select value={en.platform} onChange={e => updateEntryPlatform(i, e.target.value)}>
                                                     <option value="">— เลือก —</option>
@@ -955,15 +992,6 @@ export default function AgencyPortal() {
                                                 {info.agency_name
                                                     ? <input value={info.agency_name} readOnly className="agency-locked" title="ชื่อเอเจนซี่ (จากลิงก์)" />
                                                     : <input value={en.agency} onChange={e => updateEntry(i, 'agency', e.target.value)} placeholder="KOL Contact" />}
-                                                <div className="atr-link">
-                                                    <input type="url" value={en.link_account} onChange={e => updateEntryLink(i, e.target.value)}
-                                                        placeholder={accountLinkPlaceholder(en.platform)} className={lp ? 'link-bad' : undefined}
-                                                        aria-invalid={lp ? true : undefined} aria-describedby={lp ? 'ent-lw-' + i : undefined}
-                                                        title={lp || 'ใส่ลิงก์ช่องแล้วชื่อ Account ขึ้นให้เอง'} />
-                                                    {lp && <small className="atr-link-warn" id={'ent-lw-' + i} role="alert" title={lp}>
-                                                        ⚠ {accountLinkShort(en.platform, en.link_account)}<span className="sr-only"> — {lp}</span>
-                                                    </small>}
-                                                </div>
                                                 <div className="atr-action">
                                                     {/* กดบันทึกไม่ได้จนกว่าจะกรอกครบทุกช่อง + ลิงก์ตรง Platform — tooltip บอกว่าเหลือช่องไหน */}
                                                     <button type="button" className="atr-ok"

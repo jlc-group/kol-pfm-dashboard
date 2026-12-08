@@ -40,7 +40,7 @@ const platformOfHost = host => {
 };
 // ส่วนแรกของ path ที่ไม่ใช่ชื่อบัญชี (หน้าโพสต์ / หน้าระบบของแพลตฟอร์มนั้น)
 const RESERVED = {
-    Instagram: ['p', 'reel', 'reels', 'tv', 'stories', 'explore', 'accounts', 'direct', 'about', 'legal', 'developer', 'web', 's'],
+    Instagram: ['p', 'reel', 'reels', 'tv', 'stories', 'explore', 'accounts', 'direct', 'about', 'legal', 'developer', 'web', 's', 'share', 'profilecard', '_u', '_n'],
     Facebook: ['profile.php', 'people', 'pages', 'groups', 'watch', 'share', 'sharer', 'sharer.php', 'photo', 'photo.php', 'photos', 'story.php',
         'permalink.php', 'events', 'reel', 'reels', 'login', 'login.php', 'home.php', 'hashtag', 'marketplace', 'gaming', 'videos', 'plugins', 'help'],
     X: ['i', 'home', 'intent', 'search', 'hashtag', 'explore', 'share', 'settings', 'messages', 'notifications', 'compose', 'login', 'signup', 'tos', 'privacy']
@@ -108,8 +108,10 @@ function detectSocial(raw) {
         else if (segs[0] && segs[0].startsWith('@')) handle = segs[0];
         else if ((segs[0] === 'c' || segs[0] === 'user') && segs[1]) { handle = segs[1]; canonical = false; }
     } else if (platform === 'Instagram') {
-        if (segs[0] === 'stories' && segs[1]) handle = segs[1];
-        else if (segs[0] && !RESERVED.Instagram.includes(segs[0].toLowerCase())) handle = segs[0];
+        // /stories/ชื่อ/... · /_u/ชื่อ (ลิงก์เปิดแอป) = ชื่อบัญชีอยู่ส่วนที่ 2 · /stories/highlights/... = ไฮไลต์ ไม่มีชื่อบัญชี (ผลรีวิว 8 ธ.ค. 2026)
+        const s0 = (segs[0] || '').toLowerCase();
+        if (['stories', '_u', '_n'].includes(s0)) { if (segs[1] && segs[1].toLowerCase() !== 'highlights') handle = segs[1]; }
+        else if (segs[0] && !RESERVED.Instagram.includes(s0)) handle = segs[0];
     } else if (platform === 'Facebook') {
         if (/(^|\.)fb\.watch$/.test(host)) handle = '';
         else if (segs[0] && !RESERVED.Facebook.includes(segs[0].toLowerCase())) handle = segs[0];

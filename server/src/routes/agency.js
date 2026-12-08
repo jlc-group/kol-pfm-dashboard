@@ -7,6 +7,7 @@ const chatHub = require('../services/chatHub');
 const { authenticate } = require('../middleware/auth');
 const { canSeeCostMetrics, canSeeBrand } = require('../data/roles');
 const { isMixedTier, mixedTierError } = require('../data/tiers');
+const { entryAccountName } = require('../data/accountLink');   // ชื่อ Account มาจากลิงก์ตอนเพิ่มรายชื่อ (8 ธ.ค. 2026)
 const { displayName } = require('../data/userNames');   // ชื่อคนบันทึก = ชื่อที่แสดงก่อน (เจ้าของบัญชีตั้งเองได้ 28 ต.ค. 2026)
 
 const { UPLOAD_DIR, uploadPath } = require('../config/uploads');
@@ -270,11 +271,15 @@ router.post('/:token', async (req, res, next) => {
         if (!resolved) return res.status(404).json({ status: 'error', message: 'ลิงก์ไม่ถูกต้องหรือหมดอายุ' });
         const { project, link } = resolved;
         // budget ที่แท็บเก่าส่งมาไม่ถูกใช้ — ค่าตัว KOL ทีมตั้งที่หน้าแคมเปญ
-        const { account_name, followers, platform, product, agency, link_account, group_key, tier, content_type } = req.body;
-        if (!account_name) return res.status(400).json({ status: 'error', message: 'กรุณาระบุชื่อ Account' });
+        const { followers, platform, product, agency, link_account, group_key, tier, content_type } = req.body;
+        // TikTok / Instagram / Lemon8: ชื่อ Account = @ชื่อ ในลิงก์เสมอ (ไม่สนชื่อที่ส่งมา · ลิงก์ต้องอ่านชื่อได้) · Facebook = ชื่อที่พิมพ์มา (8 ธ.ค. 2026)
+        const named = entryAccountName(platform, req.body.account_name, link_account);
+        if (!named.error && !named.name) return res.status(400).json({ status: 'error', message: 'กรุณาระบุชื่อ Account' });
         if (isMixedTier(tier)) return mixedTierError(res);   // "คละ Tier" เป็นค่าของกลุ่ม ไม่ใช่ Tier ของคน (data/tiers.js)
         const outScope = platformOutOfScope(link, group_key, platform);
         if (outScope) return res.status(400).json({ status: 'error', message: outScope });
+        if (named.error) return res.status(400).json({ status: 'error', message: named.error });
+        const account_name = named.name;
         // จำนวนวัน Gencode เริ่มต้น = ตามที่ตั้งไว้ในกลุ่มสินค้านั้น (ถ้ามี)
         const grp = (project.ad_groups || []).find(g => g.key === group_key);
         // กลุ่มนี้กำหนดให้ 1 คนส่งหลายคลิป -> สร้างแถวให้ครบทุกคลิปเลย เอเจนซี่กรอกชื่อครั้งเดียว
@@ -432,7 +437,8 @@ router.post('/:token/batch', async (req, res, next) => {
         if (!resolved) return res.status(404).json({ status: 'error', message: 'ลิงก์ไม่ถูกต้องหรือหมดอายุ' });
         const { project, link } = resolved;
         const items = Array.isArray(req.body.items) ? req.body.items : [];
-        const valid = items.filter(it => it && it.account_name && String(it.account_name).trim());
+        // TikTok / Instagram / Lemon8 ชื่อมาจากลิงก์ (ส่งชื่อมาหรือไม่ก็ได้) · Platform อื่นต้องมีชื่อเหมือนเดิม (8 ธ.ค. 2026)
+        const valid = items.filter(it => it && ((it.account_name && String(it.account_name).trim()) || entryAccountName(it.platform, '', it.link_account).name));
         if (valid.length === 0) return res.status(400).json({ status: 'error', message: 'กรุณากรอกอย่างน้อย 1 รายชื่อ' });
         // ตรวจก่อนบันทึกคนแรก — มีคนไหนส่ง "คละ Tier" มา = ไม่บันทึกเลยสักคน (ไม่ให้ลงไปครึ่งชุด)
         if (valid.some(it => isMixedTier(it.tier))) return mixedTierError(res);
@@ -441,13 +447,26 @@ router.post('/:token/batch', async (req, res, next) => {
             const outScope = platformOutOfScope(link, it.group_key, it.platform);
             if (outScope) return res.status(400).json({ status: 'error', message: outScope });
         }
+        // ชื่อจากลิงก์ — ลิงก์ของคนไหนใช้ไม่ได้ = ไม่บันทึกเลยสักคน (แบบเดียวกับคละ Tier / Platform นอกขอบเขต)
+        const names = [];
+        for (const it of valid) {
+            const named = entryAccountName(it.platform, it.account_name, it.link_account);
+            if (named.error) {
+                const who = String(it.account_name || '').trim();
+                return res.status(400).json({ status: 'error', message: (who ? who + ': ' : '') + named.error });
+            }
+            if (!named.name) return res.status(400).json({ status: 'error', message: 'กรุณาระบุชื่อ Account' });
+            names.push(named.name);
+        }
 
         const added = [];
-        for (const it of valid) {
+        for (const [i, it] of valid.entries()) {
             const grp = (project.ad_groups || []).find(g => g.key === it.group_key);
             const rows = await store.submissions.addPerson({
                 project_id: project.id,
-                account_name: String(it.account_name).trim(),
+                account_name: names[i],
+                // ชื่อมาจากลิงก์ จึงเก็บลิงก์ด้วย (เดิมเส้นนี้ทิ้งลิงก์)
+                link_account: typeof it.link_account === 'string' && it.link_account.trim() ? it.link_account.trim() : null,
                 followers: Number(it.followers) || 0,
                 platform: it.platform || null,
                 product: it.product || null,

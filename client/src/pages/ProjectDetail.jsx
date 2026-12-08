@@ -13,7 +13,7 @@ import ProductMultiSelect from '../components/ProductMultiSelect.jsx';
 import TeamAddRows from '../components/TeamAddRows.jsx';
 import TeamEditKolModal from '../components/TeamEditKolModal.jsx';
 import CampaignTimeline from '../components/CampaignTimeline.jsx';
-import { accountLinkProblem, accountLinkPlaceholder, normalizeAccountLink, rowWithAccountLink } from '../data/talentSocials.js';
+import { accountLinkPlaceholder, normalizeAccountLink, entryLinkProblem, entryRowWithLink, entryAccountName, nameFromLink } from '../data/talentSocials.js';
 import { unreadCount } from '../components/MessageBox.jsx';
 import ChatDock from '../components/ChatDock.jsx';
 import { productLabel, asTargetArray } from '../data/products.js';
@@ -131,7 +131,7 @@ function AddSubmissionModal({ projectId, products = [], groups = [], preset = nu
             const cur = st.product ? String(st.product).split(',').map(x => x.trim()).filter(Boolean) : [];
             const allow = grp ? (grp.products || []) : null;
             // Platform อาจเปลี่ยนตามกลุ่ม — เติมชื่อจากลิงก์ที่ใส่ไว้แล้วอีกรอบ (ช่องชื่อว่าง / ชื่อที่ระบบเติม · 18 พ.ย. 2026)
-            const withName = next => (next.platform !== st.platform ? rowWithAccountLink(next, next.platform, next.link_account) : next);
+            const withName = next => (next.platform !== st.platform ? entryRowWithLink(next, next.platform, next.link_account) : next);
             return withName({
                 ...st,
                 group_key: key,
@@ -150,7 +150,9 @@ function AddSubmissionModal({ projectId, products = [], groups = [], preset = nu
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');
     const up = (k, v) => setF(s => ({ ...s, [k]: v }));
-    const linkProblem = accountLinkProblem(f.platform, f.link_account);
+    // TikTok / Instagram / Lemon8: ชื่อ Account มาจากลิงก์เท่านั้น — ช่องชื่อล็อก + ลิงก์ต้องอ่าน @ชื่อ ได้ (8 ธ.ค. 2026 · talentSocials LINK_NAME_PLATFORMS)
+    const lockName = nameFromLink(f.platform);
+    const linkProblem = entryLinkProblem(f.platform, f.link_account);
 
     async function submit(e) {
         e.preventDefault();
@@ -160,14 +162,17 @@ function AddSubmissionModal({ projectId, products = [], groups = [], preset = nu
         const ct = ctOpts.length === 1 ? ctOpts[0] : f.content_type;
         if (ctOpts.length > 1 && !ct) { setError('กรุณาเลือก Content Type'); return; }
         // ลิงก์ช่องต้องตรง Platform (18 พ.ย. 2026)
-        const lp = accountLinkProblem(f.platform, f.link_account);
+        const lp = entryLinkProblem(f.platform, f.link_account);
         if (lp) { setError('Link Account: ' + lp); return; }
+        if (lockName && !String(f.link_account || '').trim()) { setError('ใส่ Link Account — ชื่อ Account ขึ้นจากลิงก์ให้เอง'); return; }
+        const name = entryAccountName(f.platform, f);
+        if (!name) { setError('กรุณาระบุชื่อ Account'); return; }
         setError(''); setSaving(true);
         try {
             const { autoName, ...fields } = f;   // autoName = ชื่อที่ระบบเติมจากลิงก์ (ใช้ในฟอร์มอย่างเดียว)
             await api(`/projects/${projectId}/submissions`, {
                 method: 'POST',
-                body: { ...fields, link_account: normalizeAccountLink(f.link_account), group_key: f.group_key || null, content_type: ct || null, budget: Number(f.budget) || 0 }
+                body: { ...fields, account_name: name, link_account: normalizeAccountLink(f.link_account), group_key: f.group_key || null, content_type: ct || null, budget: Number(f.budget) || 0 }
             });
             onAdded();
         } catch (err) { setError(err.message); }
@@ -223,8 +228,11 @@ function AddSubmissionModal({ projectId, products = [], groups = [], preset = nu
                         </div>
                     )}
                     <div className="field">
-                        <label>ชื่อ Account *</label>
-                        <input value={f.account_name} onChange={e => up('account_name', e.target.value)} placeholder="เช่น @username" required autoFocus />
+                        <label>ชื่อ Account *{lockName && <span className="muted"> — ขึ้นจาก Link Account</span>}</label>
+                        {lockName
+                            ? <input value={entryAccountName(f.platform, f)} readOnly className="name-from-link" tabIndex={-1} placeholder="ใส่ Link Account ด้านล่าง → ชื่อขึ้นเอง"
+                                title="ชื่อ Account ขึ้นจาก Link Account (แก้ชื่อทีหลังได้ที่ปุ่มแก้ไข)" />
+                            : <input value={f.account_name} onChange={e => up('account_name', e.target.value)} placeholder="เช่น @username" required autoFocus />}
                     </div>
                     <div className="field-row">
                         <div className="field">
@@ -233,7 +241,7 @@ function AddSubmissionModal({ projectId, products = [], groups = [], preset = nu
                                 <div className="perf-readonly" title="กำหนดไว้ที่กลุ่มนี้ตอนตั้งแคมเปญ">{gPlats[0]}</div>
                             ) : (
                                 // กลุ่มลงได้หลาย Platform → ให้เลือกเฉพาะที่กลุ่มนี้มี
-                                <select value={f.platform} onChange={e => { const p = e.target.value; setF(s => rowWithAccountLink({ ...s, platform: p, content_type: '' }, p, s.link_account)); }}>
+                                <select value={f.platform} onChange={e => { const p = e.target.value; setF(s => entryRowWithLink({ ...s, platform: p, content_type: '' }, p, s.link_account)); }}>
                                     <option value="">— เลือก —</option>
                                     {(gPlats.length ? gPlats : SUB_PLATFORMS).map(p => <option key={p} value={p}>{p}</option>)}
                                 </select>
@@ -282,7 +290,7 @@ function AddSubmissionModal({ projectId, products = [], groups = [], preset = nu
                     <div className="field">
                         <label>Link Account</label>
                         {/* ใส่ลิงก์ช่องแล้วชื่อ Account ขึ้นให้เอง · ลิงก์ต้องเป็นของ Platform ที่เลือก (18 พ.ย. 2026) */}
-                        <input type="url" value={f.link_account} onChange={e => { const v = e.target.value; setF(s => rowWithAccountLink(s, s.platform, v)); }}
+                        <input type="url" value={f.link_account} onChange={e => { const v = e.target.value; setF(s => entryRowWithLink(s, s.platform, v)); }} autoFocus={lockName}
                             placeholder={accountLinkPlaceholder(f.platform)} className={linkProblem ? 'link-bad' : undefined} aria-invalid={linkProblem ? true : undefined}
                             aria-describedby={linkProblem ? 'asm-link-warn' : undefined} />
                         {linkProblem && <small className="atr-link-warn" id="asm-link-warn" role="alert">⚠ {linkProblem}</small>}

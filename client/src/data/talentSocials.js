@@ -55,7 +55,7 @@ export function platformOfUrl(raw) {
 }
 // ส่วนแรกของ path ที่ไม่ใช่ชื่อบัญชี (หน้าโพสต์ / หน้าระบบของแพลตฟอร์มนั้น)
 const RESERVED = {
-    Instagram: ['p', 'reel', 'reels', 'tv', 'stories', 'explore', 'accounts', 'direct', 'about', 'legal', 'developer', 'web', 's'],
+    Instagram: ['p', 'reel', 'reels', 'tv', 'stories', 'explore', 'accounts', 'direct', 'about', 'legal', 'developer', 'web', 's', 'share', 'profilecard', '_u', '_n'],
     Facebook: ['profile.php', 'people', 'pages', 'groups', 'watch', 'share', 'sharer', 'sharer.php', 'photo', 'photo.php', 'photos', 'story.php',
         'permalink.php', 'events', 'reel', 'reels', 'login', 'login.php', 'home.php', 'hashtag', 'marketplace', 'gaming', 'videos', 'plugins', 'help'],
     X: ['i', 'home', 'intent', 'search', 'hashtag', 'explore', 'share', 'settings', 'messages', 'notifications', 'compose', 'login', 'signup', 'tos', 'privacy']
@@ -123,8 +123,10 @@ export function detectSocial(raw) {
         else if (segs[0] && segs[0].startsWith('@')) handle = segs[0];
         else if ((segs[0] === 'c' || segs[0] === 'user') && segs[1]) { handle = segs[1]; canonical = false; }
     } else if (platform === 'Instagram') {
-        if (segs[0] === 'stories' && segs[1]) handle = segs[1];
-        else if (segs[0] && !RESERVED.Instagram.includes(segs[0].toLowerCase())) handle = segs[0];
+        // /stories/ชื่อ/... · /_u/ชื่อ (ลิงก์เปิดแอป) = ชื่อบัญชีอยู่ส่วนที่ 2 · /stories/highlights/... = ไฮไลต์ ไม่มีชื่อบัญชี (ผลรีวิว 8 ธ.ค. 2026)
+        const s0 = (segs[0] || '').toLowerCase();
+        if (['stories', '_u', '_n'].includes(s0)) { if (segs[1] && segs[1].toLowerCase() !== 'highlights') handle = segs[1]; }
+        else if (segs[0] && !RESERVED.Instagram.includes(s0)) handle = segs[0];
     } else if (platform === 'Facebook') {
         if (/(^|\.)fb\.watch$/.test(host)) handle = '';
         else if (segs[0] && !RESERVED.Facebook.includes(segs[0].toLowerCase())) handle = segs[0];
@@ -407,3 +409,41 @@ export function rowWithAccountLink(row, platform, text) {
     const handle = det && det.platform === platform ? det.handle : '';
     return { ...next, account_name: handle, autoName: handle };
 }
+
+// ===== ชื่อ Account มาจากลิงก์เท่านั้น ตอนกรอกรายชื่อใหม่ — ผู้ใช้สั่ง 8 ธ.ค. 2026 =====
+// กันพิมพ์ชื่อผิด/ไม่ตรงลิงก์ (นับ Account ไม่ซ้ำได้ถูก) · Platform ที่มี @ชื่อ อยู่ในลิงก์โปรไฟล์ — Facebook ไม่อยู่ในนี้
+// (ลิงก์ FB มีแค่ชื่อย่อ / เลข id ไม่ใช่ชื่อเพจที่ทีมใช้ → พิมพ์ชื่อเองเหมือนเดิม)
+// ใช้ตอนเพิ่มรายชื่อในแท็บรายชื่อ KOL (ทีม / เอเจนซี่) เท่านั้น — ฟอร์มแก้ไขแก้ชื่อเองได้เหมือนเดิม · server บังคับซ้ำ (data/accountLink.js)
+export const LINK_NAME_PLATFORMS = ['TikTok', 'Instagram', 'Lemon8'];
+export const nameFromLink = platform => LINK_NAME_PLATFORMS.includes(platform);
+// @ชื่อ ในลิงก์โปรไฟล์ของ Platform นั้น ('' = อ่านไม่ได้: ว่าง / ลิงก์ย่อ / ลิงก์โพสต์ IG / ลิงก์ของ Platform อื่น)
+export function accountHandleOf(platform, raw) {
+    const det = detectSocial(raw);
+    return det && det.platform === platform ? det.handle : '';
+}
+// ลิงก์ตอนเพิ่มรายชื่อ: เช็คตรง Platform (accountLinkProblem) + Platform ที่ชื่อมาจากลิงก์ต้องอ่าน @ชื่อ ได้ ('' = ใช้ได้ · ว่าง = '')
+export function entryLinkProblem(platform, raw) {
+    const base = accountLinkProblem(platform, raw);
+    if (base || !str(raw) || !nameFromLink(platform)) return base;
+    return accountHandleOf(platform, raw) ? '' : `ลิงก์นี้ไม่มีชื่อบัญชี — ใส่ลิงก์หน้าโปรไฟล์ เช่น ${LINK_EXAMPLE[platform]}`;
+}
+// ข้อความสั้นของ entryLinkProblem สำหรับช่องแคบ
+export function entryLinkShort(platform, raw) {
+    const base = accountLinkShort(platform, raw);
+    if (base || !str(raw) || !nameFromLink(platform)) return base;
+    return accountHandleOf(platform, raw) ? '' : 'ไม่มี @ชื่อบัญชี';
+}
+// ใส่ลิงก์ในแถวกรอกรายชื่อใหม่ → Platform ที่ชื่อมาจากลิงก์: ชื่อ = @ชื่อ ในลิงก์เสมอ (ทับชื่อเดิม · อ่านไม่ได้ = ว่าง)
+// Platform อื่น (Facebook / ยังไม่เลือก) = กติกาเดิม (rowWithAccountLink — เติมให้ ไม่ทับชื่อที่พิมพ์เอง)
+export function entryRowWithLink(row, platform, text) {
+    if (!nameFromLink(platform)) return rowWithAccountLink(row, platform, text);
+    const r = row || {};
+    const handle = accountHandleOf(platform, text);
+    // ชื่อที่พิมพ์เองไว้ (ตอนเป็น Facebook / YouTube / X) เก็บไว้ — สลับ Platform กลับแล้วไม่หาย (ผลรีวิว 8 ธ.ค. 2026)
+    const typed = String(r.account_name || '').trim() !== '' && r.account_name !== r.autoName;
+    return typed ? { ...r, link_account: text } : { ...r, link_account: text, account_name: handle, autoName: handle };
+}
+// ชื่อที่จะส่งไปบันทึกของแถวกรอกรายชื่อใหม่ — Platform ที่ชื่อมาจากลิงก์อ่านจากลิงก์ตอนกดบันทึกอีกรอบ (ไม่เชื่อค่าในช่อง)
+export const entryAccountName = (platform, row) => (nameFromLink(platform)
+    ? accountHandleOf(platform, row && row.link_account)
+    : str(row && row.account_name));

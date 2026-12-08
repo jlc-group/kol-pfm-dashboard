@@ -15,6 +15,7 @@ const {
     TARGET_PLATFORMS, CAMPAIGN_PLATFORMS, CAMPAIGN_AS_CTYPE, SOCIAL_CAMPAIGNS, CART_PLATFORMS, cartValue,
     groupNoGencode, effectiveAdStatus
 } = require('./logic');
+const { nameFromLink, accountHandleOf } = require('../data/accountLink');
 
 // ตัวเลือกต้องตรงกับฟอร์มฝั่งหน้าเว็บ (client/src/components/SoloKolForm.jsx · ProjectForm.jsx)
 // ลำดับของ SOLO_PLATFORMS = ลำดับของ Platform ในการจ้าง (ตัวแรก = Platform หลัก)
@@ -68,7 +69,11 @@ function soloInput(body, opts = {}) {
     const onePlatform = (src, P) => {
         const at = msg => `${P}: ${msg}`;
         const pk = (k, max, label, req) => { const r = t(src, k, max, label, req); if (r.bad) throw at(r.bad); return r.v; };
-        const account_name = pk('account_name', 200, 'ชื่อบัญชี KOL', true).replace(/^@+/, '').trim();
+        // ตอนเพิ่ม (ไม่ใช่แก้ไข): TikTok / Instagram / Lemon8 ที่ลิงก์ช่องอ่าน @ชื่อ ได้ = ชื่อบัญชีมาจากลิงก์ ไม่สนชื่อที่ส่งมา (8 ธ.ค. 2026 · data/accountLink.js)
+        // ไม่มีลิงก์ / อ่านชื่อไม่ได้ = ชื่อที่พิมพ์มาเหมือนเดิม · แก้ไข = ชื่อที่ส่งมาเสมอ (แก้ชื่อเองได้) · ลิงก์ยาวเกิน/ไม่ใช่ http ยังโดนตรวจด้านล่างตามเดิม
+        const rawLink = text(src.link_account, 1000);
+        const fromLink = !editing && nameFromLink(P) && rawLink && isWeb(rawLink) ? accountHandleOf(P, rawLink) : '';
+        const account_name = fromLink || pk('account_name', 200, 'ชื่อบัญชี KOL', true).replace(/^@+/, '').trim();
         if (!account_name) throw at('ใส่ชื่อบัญชี KOL ก่อนนะ');
         const link_account = pk('link_account', 1000, 'ลิงก์ช่อง');
         if (link_account && !isWeb(link_account)) throw at('ลิงก์ช่องต้องขึ้นต้นด้วย http:// หรือ https://');
