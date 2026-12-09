@@ -48,7 +48,10 @@ const testEnv = {
     WEBOOSTX_PFM_SYNC_ENABLED: 'false',
     KOL_CONTENT_EXPORT_ENABLED: 'false'
 };
-for (const key of ['DATABASE_URL', 'PGSSLMODE', 'BEAUTERRY_PFM_EXPORT_KEY', 'WEBOOSTX_PFM_EXPORT_KEY', 'KOL_CONTENT_EXPORT_KEY']) {
+// JLC SSO (9 ธ.ค. 2026): production .env มี SSO_* + AUTH_PASSWORD_MODE=agency_only — ถ้าหลุดเข้าเทสต์
+// เทสต์เดิมที่ล็อกอินด้วยรหัสผ่านจะตก (deploy 0dd661f ค้างที่ staging เพราะเหตุนี้) และเทสต์อาจยิง SSO จริง
+for (const key of ['DATABASE_URL', 'PGSSLMODE', 'BEAUTERRY_PFM_EXPORT_KEY', 'WEBOOSTX_PFM_EXPORT_KEY', 'KOL_CONTENT_EXPORT_KEY',
+    'SSO_BASE_URL', 'SSO_CLIENT_ID', 'SSO_CLIENT_SECRET', 'SSO_REDIRECT_URI', 'SSO_APP_ACCESS_KEY', 'SSO_JWT_EXPIRES_IN', 'AUTH_PASSWORD_MODE']) {
     delete testEnv[key];
 }
 try {
