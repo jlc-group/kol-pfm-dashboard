@@ -5,31 +5,16 @@ import Avatar from '../components/Avatar.jsx';
 import { BRANDS, ROLE_LABEL, hasBrandList } from '../data/brands.js';
 import PasswordInput from '../components/PasswordInput.jsx';
 import { useAuth } from '../auth/AuthContext.jsx';
+import { useSsoConfig } from '../auth/sso.js';
+import { ROLE_TEAM_NAME, memberTeams, teamForRole } from '../data/userTeams.js';
+import SsoAddUserForm, { AddUserTabs } from '../components/SsoAddUserForm.jsx';
 
-// ทีม = สังกัด ไม่ใช่สิทธิ์ (roles.js ตัดสินว่าใครเห็นอะไรจาก role อย่างเดียว ไม่ได้ดูทีม)
-// ค่าตั้งต้นตอนเพิ่มผู้ใช้: admin → ทีม Admin · manager → ทีม Manager · member ต้องเลือกเอง (KOL / Ads)
-// เปลี่ยนทีมทีหลังได้ที่ฟอร์มแก้ไข เช่น Manager ที่ทำงานทีม Ads · agency ไม่มีทีม เพราะไม่เข้า dashboard
-// คนที่ใช้ dashboard ต้องมีทีมเสมอ — server ไม่ให้สร้างแคมเปญถ้าไม่มีทีม (routes/projects.js:104)
-const ROLE_TEAM_NAME = { admin: 'Admin', manager: 'Manager' };
-const teamIdByName = (teams, name) => {
-    const t = teams.find(x => x.name === name);
-    return t ? t.id : null;
-};
-// ทีมที่ member เลือกได้ = ทุกทีมที่ไม่ได้จองไว้ให้สิทธิ์ admin/manager (ตอนนี้คือ Reviewer, Ads)
-const memberTeams = teams => teams.filter(t => !Object.values(ROLE_TEAM_NAME).includes(t.name));
-// ทีมที่ควรได้ตามสิทธิ์ — member คงทีมเดิมไว้ถ้าเป็นทีมที่เลือกได้ ไม่งั้นคืน null (ต้องให้คนเลือก)
-const teamForRole = (teams, role, currentTeamId) => {
-    if (role === 'agency') return null;
-    if (ROLE_TEAM_NAME[role]) return teamIdByName(teams, ROLE_TEAM_NAME[role]);
-    return memberTeams(teams).some(t => t.id === currentTeamId) ? currentTeamId : null;
-};
-
-function UserForm({ editing, agencyLinks, teams, onClose, onSaved }) {
+function UserForm({ editing, agencyLinks, teams, onClose, onSaved, initialRole, onPickTab }) {
     const [form, setForm] = useState({
         username: editing?.username || '',
         nickname: editing?.nickname || '',   // ชื่อที่แสดง — เจ้าของบัญชีแก้เองได้ด้วย (28 ต.ค. 2026)
         password: '',
-        role: editing?.role || 'member',
+        role: editing?.role || initialRole || 'member',
         team_id: editing?.team_id ? String(editing.team_id) : '',   // ใช้เฉพาะ member (admin/manager ระบบจัดทีมให้)
         brands: Array.isArray(editing?.brands) ? editing.brands : [],
         agency_tokens: Array.isArray(editing?.agency_tokens) ? editing.agency_tokens : [],
@@ -91,6 +76,7 @@ function UserForm({ editing, agencyLinks, teams, onClose, onSaved }) {
         <div className="modal-backdrop" onClick={onClose}>
             <div className="modal" onClick={e => e.stopPropagation()}>
                 <h3>{isEdit ? 'แก้ไขผู้ใช้' : 'เพิ่มผู้ใช้ใหม่'}</h3>
+                {!isEdit && onPickTab && <AddUserTabs active="agency" onPick={onPickTab} />}
                 {error && <div className="alert-error">{error}</div>}
                 <form onSubmit={submit}>
                     <div className="field">
@@ -201,7 +187,11 @@ export default function Users() {
     const [busyId, setBusyId] = useState(null);           // แถวที่กำลังบันทึกอยู่ (ล็อก dropdown กันกดซ้ำ)
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
-    const [modal, setModal] = useState(null); // null | {editing?}
+    const [modal, setModal] = useState(null); // null | {editing?} | {add: 'sso' | 'agency'}
+    // เพิ่มพนักงานจาก JLC SSO ได้ (ตั้ง SSO_APP_ACCESS_KEY แล้ว) — ไม่งั้นปุ่มเพิ่มเปิดฟอร์มเดิม (9 ธ.ค. 2026)
+    const ssoCfg = useSsoConfig();
+    const ssoDir = !!(ssoCfg && ssoCfg.directory);
+    const pickTab = tab => setModal({ add: tab });
 
     function load() {
         setLoading(true);
@@ -293,7 +283,7 @@ export default function Users() {
                     <h1>ผู้ใช้งาน</h1>
                     <p className="page-sub">จัดการบัญชีผู้ใช้และสิทธิ์การเข้าถึง</p>
                 </div>
-                <button className="btn-primary" onClick={() => setModal({})}>
+                <button className="btn-primary" onClick={() => setModal(ssoDir ? { add: 'sso' } : {})}>
                     <Icon name="plus" size={17} /> เพิ่มผู้ใช้
                 </button>
             </header>
@@ -397,7 +387,9 @@ export default function Users() {
               </div>
             </div>
 
-            {modal && <UserForm editing={modal.editing} agencyLinks={agencyLinks} teams={teams} onClose={() => setModal(null)} onSaved={handleSaved} />}
+            {modal && modal.add === 'sso' && <SsoAddUserForm teams={teams} onClose={() => setModal(null)} onSaved={handleSaved} onPickTab={pickTab} />}
+            {modal && modal.add !== 'sso' && <UserForm editing={modal.editing} agencyLinks={agencyLinks} teams={teams} onClose={() => setModal(null)} onSaved={handleSaved}
+                initialRole={modal.add === 'agency' ? 'agency' : undefined} onPickTab={ssoDir && modal.add ? pickTab : undefined} />}
         </div>
     );
 }

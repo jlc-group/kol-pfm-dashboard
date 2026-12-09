@@ -3,7 +3,7 @@ const express = require('express');
 const jwt = require('jsonwebtoken');
 const store = require('../store');
 const { authenticate } = require('../middleware/auth');
-const { cleanUsername, usernameTaken } = require('../data/userNames');
+const { createSsoUser } = require('../data/ssoUsers');
 const sso = require('../services/sso');
 
 // ===== เข้าสู่ระบบด้วย JLC SSO (8 ธ.ค. 2026) =====
@@ -66,33 +66,10 @@ function signLogin(user) {
     );
 }
 
-// username ของบัญชีใหม่จาก SSO = อีเมลส่วนหน้า @ (ชนกันเติม -2, -3 …) · ไม่มีอีเมล = sso-<sub 8 ตัว>
-function usernameBase(info) {
-    const local = String(info.email || '').split('@')[0].replace(/[^A-Za-z0-9._-]/g, '');
-    const base = local.length >= 3 ? local : `sso-${info.sub.replace(/[^A-Za-z0-9]/g, '').slice(0, 8)}`;
-    return base.slice(0, 34);
-}
+// คนใหม่จาก SSO = บัญชีรออนุมัติ (แทนหน้าสมัคร) · username / กันสร้างซ้อน อยู่ที่ data/ssoUsers.js
 async function createPendingUser(info) {
-    const users = await store.users.listWithTeam();
-    const base = usernameBase(info);
-    for (let i = 1; i <= 50; i++) {
-        const name = i === 1 ? base : `${base}-${i}`;
-        const u = cleanUsername(name);
-        if (u.error || usernameTaken(users, null, u.value)) continue;
-        try {
-            return await store.users.create({
-                username: u.value, password_hash: null, full_name: info.name || null,
-                role: 'member', brands: [], agency_tokens: [], status: 'pending',
-                sso_id: info.sub, sso_email: info.email
-            });
-        } catch (err) {
-            if (err.code !== '23505') throw err;
-            // sub เดียวกันล็อกอินซ้อนกันพอดี — อีกคำขอสร้างไปแล้ว ใช้แถวนั้น
-            const again = await store.users.findBySsoId(info.sub);
-            if (again) return again;
-        }
-    }
-    throw new Error('Could not allocate username for SSO user');
+    const { existed, ...user } = await createSsoUser(info, { role: 'member', status: 'pending', brands: [] });
+    return user;
 }
 
 // SSO app role SUPERUSER = admin ของ KOL (Joe สั่ง 8 ธ.ค. 2026 · แบบเดียวกับ WePartner)
@@ -114,7 +91,7 @@ async function logActivity(user, summary) {
 // GET /api/auth/sso/config — หน้า Login ใช้ตัดสินว่าจะโชว์ปุ่ม SSO / ฟอร์มรหัสผ่านแบบไหน
 router.get('/config', (req, res) => {
     res.set('Cache-Control', 'no-store');
-    res.json({ status: 'success', data: { enabled: sso.ssoConfig().enabled, password_mode: sso.passwordMode() } });
+    res.json({ status: 'success', data: { enabled: sso.ssoConfig().enabled, password_mode: sso.passwordMode(), directory: require('../services/ssoDirectory').directoryEnabled() } });
 });
 
 // GET /api/auth/sso/start — ปุ่ม "เข้าด้วย JLC SSO"

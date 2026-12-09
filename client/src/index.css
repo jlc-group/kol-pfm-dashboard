@@ -5660,3 +5660,17 @@ button { color: inherit; }
 .badge-sso { display: inline-block; margin-top: 4px; padding: 1px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 700; }
 .badge-sso.on { background: var(--bg-soft); color: var(--mint-dark); border: 1px solid var(--mint); }
 .badge-sso.off { background: #fff; color: var(--muted); border: 1px dashed var(--border); }
+
+/* เพิ่มผู้ใช้: แท็บพนักงาน (JLC SSO) / เอเจนซี่ + ผลค้นหา (9 ธ.ค. 2026) */
+.add-user-tabs { display: flex; gap: 6px; margin: 4px 0 16px; padding: 4px; background: var(--bg-soft); border-radius: 12px; }
+.add-user-tabs button { flex: 1; padding: 8px 10px; border: none; border-radius: 9px; background: transparent; color: var(--muted); font-weight: 700; font-size: 12.5px; cursor: pointer; }
+.add-user-tabs button.on { background: #fff; color: var(--mint-dark); box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+.sso-results { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; max-height: 320px; overflow-y: auto; }
+.sso-result, .sso-picked { display: flex; align-items: center; gap: 10px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 11px; background: #fff; text-align: left; }
+.sso-result { cursor: pointer; width: 100%; }
+.sso-result:hover:not(:disabled) { border-color: var(--mint); background: var(--bg-soft); }
+.sso-result.taken { cursor: default; opacity: .75; }
+.sso-picked { margin-bottom: 14px; border-color: var(--mint); }
+.sso-result-main { display: flex; flex-direction: column; min-width: 0; flex: 1; font-size: 12px; color: var(--muted); }
+.sso-result-main b { color: var(--text); font-size: 13.5px; }
+.sso-result-email { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

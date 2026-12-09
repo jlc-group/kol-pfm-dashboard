@@ -5,6 +5,8 @@ const { authenticate, requireRole } = require('../middleware/auth');
 const { normalizeRole, STATUSES, hasBrandList } = require('../data/roles');
 const { displayName, nameKey, cleanNickname, nameTaken } = require('../data/userNames');
 const { passwordAllowedFor } = require('../services/sso');
+const ssoDirectory = require('../services/ssoDirectory');
+const { createSsoUser } = require('../data/ssoUsers');
 
 const router = express.Router();
 router.use(authenticate);
@@ -46,6 +48,87 @@ router.get('/', requireRole('admin'), async (req, res, next) => {
         res.json({ status: 'success', data });
     } catch (err) { next(err); }
 });
+
+// ===== เพิ่มพนักงานจาก JLC SSO (9 ธ.ค. 2026 · admin ทุกคนทำได้) =====
+// ค้นใน SSO → เลือกคน → ให้สิทธิ์เปิดแอปนี้ใน SSO (USER) + สร้างบัญชี KOL ที่ผูก SSO แล้ว ใช้งานได้ทันที ไม่มีรหัสผ่าน
+// ข้อมูลคน (ชื่อ / อีเมล) server ดึงจาก SSO เองทุกครั้ง ไม่เชื่อค่าที่หน้าเว็บส่งมา
+
+const ssoDirectoryError = (res, err) => {
+    if (err.code === 'SSO_DIRECTORY_DISABLED') return res.status(503).json({ status: 'error', message: 'ยังไม่ได้ตั้งค่าการค้นรายชื่อจาก JLC SSO (SSO_APP_ACCESS_KEY)' });
+    if (err.status === 404) return res.status(404).json({ status: 'error', message: 'ไม่พบคนนี้ใน JLC SSO' });
+    return res.status(502).json({ status: 'error', message: 'ติดต่อ JLC SSO ไม่ได้ในตอนนี้ ลองใหม่อีกครั้ง' });
+};
+
+// GET /api/users/sso-search?q= — ค้นพนักงานใน JLC SSO (ชื่อ / อีเมล / username / รหัสพนักงาน) พร้อมบอกว่ามีบัญชี KOL แล้วไหม
+router.get('/sso-search', requireRole('admin'), async (req, res, next) => {
+    try {
+        const q = String(req.query.q || '').trim();
+        if (q.length < 2 || q.length > 100) return res.status(400).json({ status: 'error', message: 'พิมพ์อย่างน้อย 2 ตัวอักษร' });
+        let people;
+        try { people = await ssoDirectory.searchPeople(q, 20); }
+        catch (err) { return ssoDirectoryError(res, err); }
+        const bySso = new Map((await store.users.listWithTeam()).filter(u => u.sso_id).map(u => [u.sso_id, u]));
+        const data = people.map(p => {
+            const k = bySso.get(p.id);
+            return { ...p, kol_user: k ? { id: k.id, username: k.username, name: displayName(k), role: k.role, is_active: k.is_active !== false } : null };
+        });
+        res.json({ status: 'success', data });
+    } catch (err) { next(err); }
+});
+
+// POST /api/users/from-sso — { sso_user_id, role, team_id, brands, nickname }
+router.post('/from-sso', requireRole('admin'), async (req, res, next) => {
+    try {
+        const b = req.body || {};
+        const role = normalizeRole(b.role);
+        if (role === 'agency' || b.role === 'agency') return res.status(400).json({ status: 'error', message: 'เอเจนซี่เพิ่มด้วยชื่อผู้ใช้และรหัสผ่าน ไม่ใช่จาก JLC SSO' });
+        if (typeof b.sso_user_id !== 'string' || !/^[0-9a-f-]{36}$/i.test(b.sso_user_id)) return res.status(400).json({ status: 'error', message: 'กรุณาเลือกพนักงานจากผลค้นหา' });
+        const nick = cleanNickname(b.nickname === undefined ? null : b.nickname, { allowEmpty: true });
+        if (nick.error) return res.status(400).json({ status: 'error', message: nick.error });
+
+        let p;
+        try { p = await ssoDirectory.getPerson(b.sso_user_id); }
+        catch (err) { return ssoDirectoryError(res, err); }
+        if (!p) return res.status(404).json({ status: 'error', message: 'ไม่พบคนนี้ใน JLC SSO' });
+
+        const existing = await store.users.findBySsoId(p.id);
+        if (existing) return res.status(409).json({ status: 'error', message: `${p.name} มีบัญชี KOL แล้ว (@${existing.username})` });
+        const shown = nick.value || p.name;
+        if (nameTaken(await store.users.listWithTeam(), null, shown)) {
+            return res.status(409).json({ status: 'error', message: `มีคนใช้ชื่อ "${shown}" แล้ว — ใส่ชื่อที่แสดงให้ต่างกัน` });
+        }
+
+        // ให้สิทธิ์ใน SSO ก่อน — ไม่ได้ = ยังไม่สร้างบัญชี KOL (คนนั้นจะเข้าระบบไม่ได้อยู่ดี)
+        try { await ssoDirectory.grantAccess(p.id, req.account && req.account.sso_email); }
+        catch (err) {
+            if (err.code === 'USER_NOT_ACTIVE') return res.status(409).json({ status: 'error', message: 'บัญชี JLC SSO ของคนนี้ถูกปิดอยู่' });
+            return ssoDirectoryError(res, err);
+        }
+        const created = await createSsoUser({ sub: p.id, email: p.email, name: p.name }, {
+            role, status: 'active', nickname: nick.value || null, team_id: b.team_id || null,
+            brands: hasBrandList(role) && Array.isArray(b.brands) ? b.brands.filter(Boolean) : []
+        });
+        if (created.existed) return res.status(409).json({ status: 'error', message: `${p.name} มีบัญชี KOL แล้ว (@${created.username})` });
+        try {
+            await store.activity.log({
+                user_id: req.user.id, team_id: req.user.team_id, action: 'create', project_id: null, project_name: null,
+                summary: `เพิ่มผู้ใช้จาก JLC SSO: ${p.name} (${p.email}) · ${role}`
+            });
+        } catch { /* บันทึกประวัติพลาดไม่ขวางงานหลัก */ }
+        res.status(201).json({ status: 'success', data: { ...created, sso_linked: true } });
+    } catch (err) { next(err); }
+});
+
+// ปิด / ลบบัญชีที่ผูก SSO → ถอนสิทธิ์เปิดแอปนี้ใน SSO ด้วย · เปิดคืน → ให้สิทธิ์คืน (9 ธ.ค. 2026)
+// พลาด / SSO ไม่ยอม (SUPERUSER ถอนได้ที่ SSO admin เท่านั้น) ไม่ขวางงานใน KOL — บอกผลกลับไปใน sso_access
+async function syncSsoAccess(user, active, actorEmail) {
+    if (!user || !user.sso_id || !ssoDirectory.directoryEnabled()) return null;
+    try {
+        if (active) { await ssoDirectory.grantAccess(user.sso_id, actorEmail); return 'granted'; }
+        const r = await ssoDirectory.revokeAccess(user.sso_id, actorEmail);
+        return r.skipped === 'superuser' ? 'superuser_kept' : 'revoked';
+    } catch { return 'failed'; }
+}
 
 // DELETE /api/users/:id/sso — ยกเลิกการผูก JLC SSO (admin เท่านั้น · 8 ธ.ค. 2026)
 // ใช้ตอนผูกผิดคน — คนนั้นล็อกอิน SSO ครั้งถัดไปจะได้บัญชีใหม่ (รออนุมัติ) ไม่ได้สิทธิ์ของบัญชีนี้
@@ -136,9 +219,12 @@ router.put('/:id', requireRole('admin'), async (req, res, next) => {
             }
         }
 
+        const before = typeof is_active === 'boolean' ? await store.users.findById(req.params.id) : null;
         const data = await store.users.update(req.params.id, fields);
         if (!data) return res.status(404).json({ status: 'error', message: 'ไม่พบผู้ใช้' });
-        res.json({ status: 'success', data });
+        const sso_access = before && (before.is_active !== false) !== is_active
+            ? await syncSsoAccess(before, is_active, req.account && req.account.sso_email) : null;
+        res.json({ status: 'success', data, ...(sso_access ? { sso_access } : {}) });
     } catch (err) { next(err); }
 });
 
@@ -148,9 +234,11 @@ router.delete('/:id', requireRole('admin'), async (req, res, next) => {
         if (Number(req.params.id) === req.user.id) {
             return res.status(400).json({ status: 'error', message: 'ลบบัญชีตัวเองไม่ได้' });
         }
+        const target = await store.users.findById(req.params.id);
         const ok = await store.users.remove(req.params.id);
         if (!ok) return res.status(404).json({ status: 'error', message: 'ไม่พบผู้ใช้' });
-        res.json({ status: 'success', message: 'ลบผู้ใช้แล้ว' });
+        const sso_access = await syncSsoAccess(target, false, req.account && req.account.sso_email);
+        res.json({ status: 'success', message: 'ลบผู้ใช้แล้ว', ...(sso_access ? { sso_access } : {}) });
     } catch (err) { next(err); }
 });
 

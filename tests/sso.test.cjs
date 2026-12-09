@@ -160,11 +160,11 @@ test('config: ตั้ง SSO ไม่ครบ = ปิด และโหม
     ssoOff();
     process.env.AUTH_PASSWORD_MODE = 'agency_only';
     let j = await (await fetch(base + '/api/auth/sso/config')).json();
-    assert.deepEqual(j.data, { enabled: false, password_mode: 'all' });
+    assert.deepEqual(j.data, { enabled: false, password_mode: 'all', directory: false });
     assert.equal((await passwordLogin('mook')).status, 200);
     ssoEnv('agency_only');
     j = await (await fetch(base + '/api/auth/sso/config')).json();
-    assert.deepEqual(j.data, { enabled: true, password_mode: 'agency_only' });
+    assert.deepEqual(j.data, { enabled: true, password_mode: 'agency_only', directory: false });
 });
 
 test('login: บัญชีที่ผูกแล้ว ได้ JWT ของ users.id เดิม · ส่ง client secret จาก server', async () => {
