@@ -30,8 +30,11 @@ npm(['run', 'build'], path.join(root, 'client'), {
 // Tests must never inherit those DB credentials, integrations, or upload paths.
 const testUploadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'kol-pfm-dashboard-test-'));
 const testEnv = {
-    ...process.env,
+    // Only inherit OS settings needed to run Node and npm, never service configuration.
+    ...Object.fromEntries(Object.entries(process.env).filter(([name]) =>
+        /^(path|pathext|systemroot|windir|comspec|temp|tmp|tmpdir|home|userprofile|appdata|localappdata|homedrive|homepath|lang|lc_all)$/i.test(name))),
     NODE_ENV: 'test',
+    TZ: 'Asia/Bangkok',
     DB_HOST: '127.0.0.1',
     DB_PORT: '1',
     DB_NAME: 'kol_pfm_test_only',
@@ -56,7 +59,18 @@ try {
     // active handle. Force the runner to exit after reporting all test results
     // so a leaked socket/timer cannot hold the deployment until its 15-minute
     // outer timeout.
-    npm(['test', '--', '--test-timeout=60000', '--test-force-exit'], root, testEnv);
+    const run = spawnSync(process.execPath, [process.env.npm_execpath, 'test', '--',
+        '--test-concurrency=4', '--test-timeout=60000', '--test-force-exit'], {
+        cwd: root, env: testEnv, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024
+    });
+    if (run.error || run.status !== 0) {
+        // The controller keeps only the start of stderr. Never print test data or service settings.
+        const failures = [...new Set(Array.from((run.stdout || '').matchAll(/([a-z0-9_-]+\.test\.cjs):(\d+):\d+/gi),
+            match => match[1] + ':' + match[2]))].slice(0, 5);
+        console.error('KOL test failures: ' + (failures.join(', ') || 'runner failed') + ' status=' + run.status);
+        throw new Error('Isolated KOL tests failed');
+    }
+    process.stdout.write(run.stdout);
 } finally {
     fs.rmSync(testUploadDir, { recursive: true, force: true });
 }
