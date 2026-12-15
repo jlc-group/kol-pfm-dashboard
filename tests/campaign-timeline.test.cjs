@@ -309,7 +309,9 @@ test('PUT /api/projects/:id: แคมเปญที่ล็อกแล้ว
     assert.equal((await call('PUT', '/api/projects/80', { start_date: '2026-12-25' })).status, 200, 'แคมเปญเดิมแก้วันได้');
 });
 
-test('POST /:id/timeline + PUT /:id/product-check + POST /:id/timeline/lock: บันทึก + ประวัติ (activity) · error ส่งต่อพร้อมรหัส', async () => {
+test('POST /:id/timeline + PUT /:id/product-check + POST /:id/timeline/lock: บันทึก + ประวัติ (activity) · error ส่งต่อพร้อมรหัส', async (t) => {
+    // Keep the HTTP handler on the same Bangkok date as the campaign fixture.
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse(base.at) });
     let r = await call('POST', '/api/projects/80/timeline', move({ by_name: 'มินต์', on_behalf: true }));
     assert.equal(r.status, 200, await r.clone().text());
     assert.equal((await r.json()).data.start_date, '2027-01-02');
