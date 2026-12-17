@@ -5,6 +5,7 @@
 //   เลื่อนไทม์ไลน์ = นับ 21 วันใหม่จากวันเริ่มนับใหม่ (สินค้าไม่พร้อม = วันที่ของเข้า · อื่น ๆ = วันที่กดเลื่อน) · admin ข้ามกติกาได้พร้อมเหตุผล
 
 export const LEAD_DAYS = 21;
+export const MIN_END_MONTHS = 1;   // วันจบ ≥ วันเริ่มลงคลิป + 1 เดือน (17 ธ.ค. 2026) · ไม่ถึง = งานสั้น ต้องมีหมายเหตุ
 export const REASONS = ['product', 'brand', 'brief', 'kol', 'other', 'typo'];
 export const REASON_LABEL = {
     product: 'สินค้าไม่พร้อมส่ง', brand: 'แบรนด์ขอเลื่อน', brief: 'บรีฟยังไม่เสร็จ',
@@ -22,6 +23,16 @@ export function addDays(day, n) {
     d.setUTCDate(d.getUTCDate() + n);
     return d.toISOString().slice(0, 10);
 }
+// บวกเดือนแบบปฏิทิน — วันที่เกินจำนวนวันของเดือนปลายทาง = วันสุดท้ายของเดือน (31 ม.ค. + 1 เดือน = 28/29 ก.พ.)
+export function addMonths(day, n) {
+    const [y, m, d] = day.split('-').map(Number);
+    const first = new Date(Date.UTC(y, m - 1 + n, 1));
+    const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+    first.setUTCDate(Math.min(d, last));
+    return first.toISOString().slice(0, 10);
+}
+// วันจบแคมเปญเร็วสุดแบบปกติ = วันเริ่มลงคลิป + 1 เดือน (ผู้ใช้สั่ง 17 ธ.ค. 2026) · เร็วกว่านี้ = งานสั้น ต้องมีหมายเหตุ
+export const minEndDay = start => addMonths(start, MIN_END_MONTHS);
 export const daysBetween = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
 const maxDay = (...ds) => ds.filter(isDay).sort().pop() || null;
 // วันนี้ตามเวลาไทย (เหมือน server todayTH) — เครื่องที่ตั้งเขตเวลาอื่นก็ได้วันเดียวกับ server
@@ -65,7 +76,7 @@ export function timelineInfo(project, today = todayTH()) {
     const start = project && project.start_date ? String(project.start_date).slice(0, 10) : null;
     const end = project && project.end_date ? String(project.end_date).slice(0, 10) : null;
     // ยังไม่ล็อก: คืนครบทุกช่อง (หน้าเว็บอ่าน changes / postponeCount ได้เสมอ — แคมเปญเดิมที่เคยบอกสินค้าแล้วเปิดประวัติต้องไม่พัง · ผลรีวิว)
-    if (!tl) return { locked: false, legacy: false, start, end, anchor: null, earliest: null, createdDay: null, original: null, override: null,
+    if (!tl) return { locked: false, legacy: false, start, end, anchor: null, earliest: null, createdDay: null, original: null, override: null, short: null,
         changes: [], postponeCount: 0, daysToPost: start ? daysBetween(today, start) : null, workDays: null };
     const changes = Array.isArray(tl.changes) ? tl.changes : [];
     const anchor = tl.anchor_date || tl.created_day || null;
@@ -73,6 +84,7 @@ export function timelineInfo(project, today = todayTH()) {
     return {
         locked: true, legacy: !!tl.legacy, start, end, anchor, earliest,
         createdDay: tl.created_day || null, original: tl.original || null, override: tl.override || null,
+        short: tl.short || null,   // งานสั้น (จบก่อน 1 เดือน) + หมายเหตุของผู้สร้าง
         changes,
         // กรอกวันผิด (typo) ไม่นับเป็นการเลื่อน
         postponeCount: changes.filter(c => c && c.kind !== 'typo').length,

@@ -20,7 +20,7 @@ import {
     packBundles, copyProductSet, sameProductSet,
     needCart, setCartOk, cartValue, packCart, withSetCart, cartConflicts
 } from '../data/adGroups.js';
-import { campaignProductCodes, readinessAnchor, earliestPost, readinessProblems, todayTH, isDay } from '../data/campaignTimeline.js';
+import { campaignProductCodes, readinessAnchor, earliestPost, readinessProblems, todayTH, isDay, minEndDay } from '../data/campaignTimeline.js';
 import { fmtDate } from '../utils/date.js';
 
 // รายชื่อทีมงานที่รับเป็น Owner ของแคมเปญ — แก้/เพิ่มชื่อตรงนี้ได้เลย
@@ -67,16 +67,26 @@ function AutoTextarea({ value, ...rest }) {
 }
 
 // skipAll = ค่าที่ปุ่ม "เลือกทั้งหมด" ไม่ต้องติ๊กให้ (ช่องเลือกสินค้า: สินค้าที่อยู่ในชุดแล้ว — ติ๊กเองทีละตัวได้ ผลรีวิว 12 พ.ย.)
-function CheckMultiSelect({ options, selected, onToggle, disabled, disabledText, placeholder, emptyText, allLabel = 'ทั้งหมด', buttonText, buttonTitle, skipAll = [] }) {
+// ค้นหา: ไม่สนตัวพิมพ์เล็ก/ใหญ่ ช่องว่าง - _ . ("bta102" เจอ "BTA1-02")
+const searchKey = s => String(s == null ? '' : s).toLowerCase().replace(/[\s\-_.]/g, '');
+// searchPlaceholder = มีช่องค้นหาบนสุดของกล่อง (15 ธ.ค. 2026 · กล่องเลือกสินค้า) · ค้นจาก option.search (ไม่มี = label)
+//   ค้นอยู่ = ปุ่มเลือก/ยกเลิกทั้งหมดทำเฉพาะตัวที่ค้นเจอ · ปิดกล่อง = ล้างคำค้น
+function CheckMultiSelect({ options, selected, onToggle, disabled, disabledText, placeholder, emptyText, allLabel = 'ทั้งหมด', buttonText, buttonTitle, skipAll = [], searchPlaceholder }) {
     const [open, setOpen] = useState(false);
+    const [query, setQuery] = useState('');
     if (disabled) return <div className="product-picker pms-disabled">{disabledText}</div>;
-    const allSelected = options.length > 0 && options.every(o => selected.includes(o.value) || skipAll.includes(o.value));
-    // เลือก/ยกเลิกทุกตัวในครั้งเดียว (toggle เฉพาะตัวที่ต่างจากสถานะที่ต้องการ)
-    const selectAll = () => options.forEach(o => { if (!selected.includes(o.value) && !skipAll.includes(o.value)) onToggle(o.value); });
-    const clearAll = () => options.forEach(o => { if (selected.includes(o.value)) onToggle(o.value); });
+    const q = searchPlaceholder ? searchKey(query) : '';
+    const shown = q ? options.filter(o => searchKey(o.search != null ? o.search : o.label).includes(q)) : options;
+    // ตัวที่ปุ่มเลือก/ยกเลิกทั้งหมดแตะได้จริง = ที่ค้นเจอ ยกเว้น skipAll ที่ยังไม่ได้ติ๊ก (สินค้าในชุดที่ยังไม่มีแถวเดี่ยว — ต้องติ๊กเองทีละตัว)
+    const actionable = shown.filter(o => !skipAll.includes(o.value) || selected.includes(o.value));
+    const allSelected = actionable.length > 0 && actionable.every(o => selected.includes(o.value));
+    // เลือก/ยกเลิกทุกตัว (ที่ค้นเจอ) ในครั้งเดียว (toggle เฉพาะตัวที่ต่างจากสถานะที่ต้องการ)
+    const selectAll = () => actionable.forEach(o => { if (!selected.includes(o.value)) onToggle(o.value); });
+    const clearAll = () => actionable.forEach(o => { if (selected.includes(o.value)) onToggle(o.value); });
+    const close = () => { setOpen(false); setQuery(''); };
     return (
         <div className="pms">
-            <button type="button" className="product-picker pms-toggle" onClick={() => setOpen(o => !o)} title={buttonTitle}>
+            <button type="button" className="product-picker pms-toggle" onClick={() => (open ? close() : setOpen(true))} title={buttonTitle}>
                 <span className="pms-text">{buttonText != null ? buttonText : `${placeholder} ${selected.length > 0 ? `(เลือกแล้ว ${selected.length})` : '(ติ๊กได้หลายตัว)'}`}</span>
                 <span className="pms-caret">{open ? '▲' : '▼'}</span>
             </button>
@@ -86,10 +96,23 @@ function CheckMultiSelect({ options, selected, onToggle, disabled, disabledText,
                         <div className="pms-empty">{emptyText}</div>
                     ) : (
                         <>
-                            <button type="button" className="pms-all" onClick={allSelected ? clearAll : selectAll}>
-                                {allSelected ? `✕ ยกเลิก${allLabel}` : `☑ เลือก${allLabel}`}
-                            </button>
-                            {options.map(o => (
+                            {/* ช่องค้นหา + ปุ่มเลือกทั้งหมด ล็อกไว้บนสุดของกล่องตอนเลื่อน */}
+                            <div className={'pms-head' + (searchPlaceholder ? ' with-search' : '')}>
+                                {searchPlaceholder && (
+                                    <input type="search" className="pms-search" autoFocus value={query} placeholder={searchPlaceholder} aria-label={searchPlaceholder}
+                                        onChange={e => setQuery(e.target.value)}
+                                        // Enter ในช่องค้นหาห้ามส่งฟอร์มแคมเปญ
+                                        onKeyDown={e => { if (e.key === 'Enter') e.preventDefault(); }} />
+                                )}
+                                {actionable.length > 0 && (
+                                    <button type="button" className="pms-all" onClick={allSelected ? clearAll : selectAll}>
+                                        {q ? (allSelected ? `✕ ยกเลิกทุกตัวที่ค้นเจอ (${actionable.length})` : `☑ เลือกทุกตัวที่ค้นเจอ (${actionable.length})`)
+                                            : (allSelected ? `✕ ยกเลิก${allLabel}` : `☑ เลือก${allLabel}`)}
+                                    </button>
+                                )}
+                            </div>
+                            {shown.length === 0 && <div className="pms-empty">ไม่พบ "{query.trim()}"</div>}
+                            {shown.map(o => (
                                 <label className={'pms-item' + (selected.includes(o.value) ? ' on' : '')} key={o.value}>
                                     <input type="checkbox" checked={selected.includes(o.value)} onChange={() => onToggle(o.value)} />
                                     <span>{o.label}</span>
@@ -97,7 +120,7 @@ function CheckMultiSelect({ options, selected, onToggle, disabled, disabledText,
                             ))}
                         </>
                     )}
-                    <button type="button" className="pms-done" onClick={() => setOpen(false)}>เสร็จ ({selected.length})</button>
+                    <button type="button" className="pms-done" onClick={close}>เสร็จ ({selected.length})</button>
                 </div>
             )}
         </div>
@@ -202,6 +225,9 @@ export default function ProjectForm({ editing, onClose, onSaved, focusGroup = nu
     });      // { CODE: { status: 'ready'|'pending', eta } } (สร้างใหม่เท่านั้น)
     const [tlOverride, setTlOverride] = useState(() => (restored && restored.tlOverride && typeof restored.tlOverride === 'object'
         ? { on: !!restored.tlOverride.on, reason: String(restored.tlOverride.reason || '') } : { on: false, reason: '' }));   // admin ข้ามกติกา 3 สัปดาห์
+    // งานสั้น (17 ธ.ค. 2026): วันจบปกติต้องห่างจากวันเริ่มลงคลิป ≥ 1 เดือน · งานที่ต้องจบเร็ว (เช่น อีเว้นท์) ติ๊กแล้วใส่หมายเหตุ — ใครสร้างก็ได้
+    const [tlShort, setTlShort] = useState(() => (restored && restored.tlShort && typeof restored.tlShort === 'object'
+        ? { on: !!restored.tlShort.on, note: String(restored.tlShort.note || '') } : { on: false, note: '' }));
     const [focusIdx, setFocusIdx] = useState(() => (isEdit && Number.isInteger(focusGroup) && focusGroup >= 0 ? focusGroup : null));
     const focus = focusIdx !== null && focusIdx < adGroups.length ? focusIdx : null;   // กลุ่มหาย (ไม่น่าเกิด) = ฟอร์มเต็ม
     const groupEls = useRef({});
@@ -245,8 +271,8 @@ export default function ProjectForm({ editing, onClose, onSaved, focusGroup = nu
     useEffect(() => {
         if (!mounted.current) { mounted.current = true; return; }
         if (isEdit || created.current) return;
-        saveProjectDraft(uid, { form, adGroups, productBriefs, briefFile, pbFiles, productReady, tlOverride, pending: restored ? restored.lostFiles : [] });
-    }, [isEdit, uid, form, adGroups, productBriefs, briefFile, pbFiles, productReady, tlOverride, restored]);
+        saveProjectDraft(uid, { form, adGroups, productBriefs, briefFile, pbFiles, productReady, tlOverride, tlShort, pending: restored ? restored.lostFiles : [] });
+    }, [isEdit, uid, form, adGroups, productBriefs, briefFile, pbFiles, productReady, tlOverride, tlShort, restored]);
     function clearForm() {
         if (!window.confirm('ล้างข้อมูลที่กรอกไว้ทั้งหมด แล้วเริ่มกรอกใหม่?')) return;
         clearProjectDraft(uid);
@@ -259,6 +285,7 @@ export default function ProjectForm({ editing, onClose, onSaved, focusGroup = nu
         setBundlePick({});
         setProductReady({});
         setTlOverride({ on: false, reason: '' });
+        setTlShort({ on: false, note: '' });
         setError('');
         setRestored(null);
     }
@@ -445,6 +472,11 @@ export default function ProjectForm({ editing, onClose, onSaved, focusGroup = nu
     const tlEarliest = earliestPost(tlAnchor);
     const tlTooSoon = !isEdit && !!form.start_date && form.start_date < tlEarliest;
     const tlOverrideOk = isAdmin && tlOverride.on && tlOverride.reason.trim().length >= 5;
+    // วันจบเร็วสุด: ปกติ = วันเริ่มลงคลิป + 1 เดือน · งานสั้น = ตั้งแต่วันเริ่มลงคลิป (ยังไม่เลือกวันเริ่ม = นับจากวันลงคลิปเร็วสุด)
+    const tlEndBase = isDay(form.start_date) ? form.start_date : tlEarliest;
+    const tlEndMin = minEndDay(tlEndBase);
+    const tlEndShort = !isEdit && isDay(form.start_date) && isDay(form.end_date) && form.end_date >= form.start_date && form.end_date < minEndDay(form.start_date);
+    const tlShortOk = tlShort.on && tlShort.note.trim().length >= 5;
     // ตรวจว่ากรอกครบทุกช่องไหม (คืน list ช่องที่ยังไม่ครบ)
     function validate() {
         const m = [];
@@ -490,6 +522,10 @@ export default function ProjectForm({ editing, onClose, onSaved, focusGroup = nu
         m.push(...readinessProblems(tlCodes, productReady, tlToday).map(t => 'สินค้าพร้อมส่ง — ' + t));
         if (tlTooSoon && !tlOverrideOk) m.push(`วันเริ่มลงคลิปต้องไม่ก่อน ${fmtDate(tlEarliest)} (KOL ต้องมีเวลาอย่างน้อย 3 สัปดาห์)`);
         if (form.start_date && form.end_date && form.end_date < form.start_date) m.push('วันจบแคมเปญต้องไม่ก่อนวันเริ่มลงคลิป');
+        if (tlEndShort && !tlShortOk) {
+            m.push(tlShort.on ? 'หมายเหตุงานสั้น (อย่างน้อย 5 ตัวอักษร)'
+                : `วันจบแคมเปญต้องไม่ก่อน ${fmtDate(minEndDay(form.start_date))} (ห่างจากวันเริ่มลงคลิป 1 เดือน) — งานที่ต้องจบเร็ว ติ๊ก "งานสั้น" แล้วใส่หมายเหตุ`);
+        }
         return m;
     }
 
@@ -499,7 +535,7 @@ export default function ProjectForm({ editing, onClose, onSaved, focusGroup = nu
             const m = validate();
             if (m.length) { setError('กรุณากรอกให้ครบทุกช่อง: ' + m.join(', ')); return; }
             // สร้างแล้วไทม์ไลน์ล็อก — ถามก่อน (เปลี่ยนวันทีหลังต้องเลื่อนพร้อมเหตุผล)
-            if (!window.confirm(`ยืนยันสร้างแคมเปญ?\n\nหลังสร้าง ไทม์ไลน์จะถูกล็อก: KOL ลงคลิป ${fmtDate(form.start_date)} → จบ ${fmtDate(form.end_date)}\nเปลี่ยนวันภายหลังต้องกด "เลื่อนไทม์ไลน์" ในหน้าแคมเปญ และใส่เหตุผล`)) return;
+            if (!window.confirm(`ยืนยันสร้างแคมเปญ?\n\nหลังสร้าง ไทม์ไลน์จะถูกล็อก: KOL ลงคลิป ${fmtDate(form.start_date)} → จบ ${fmtDate(form.end_date)}\n${tlEndShort ? `งานสั้น (จบก่อน 1 เดือน): ${tlShort.note.trim()}\n` : ''}เปลี่ยนวันภายหลังต้องกด "เลื่อนไทม์ไลน์" ในหน้าแคมเปญ และใส่เหตุผล`)) return;
         } else {
             // ตอนแก้ไขไม่บังคับช่องอื่น (แคมเปญเก่าบางอันกรอกไม่ครบ) แต่จำนวน KOL ต่อสินค้าที่เปิดแยกไว้ต้องรวมได้ตรง
             // + ติดตะกร้าของ TikTok ต้องเลือกครบ (ผู้ใช้สั่งบังคับเลือก 11 พ.ย. 2026)
@@ -570,6 +606,7 @@ export default function ProjectForm({ editing, onClose, onSaved, focusGroup = nu
                 body.product_readiness = Object.fromEntries(tlCodes.map(c => [c, productReady[c]
                     ? { status: productReady[c].status, eta: productReady[c].status === 'pending' ? (productReady[c].eta || null) : null } : null]));
                 if (tlTooSoon && tlOverrideOk) body.timeline_override = { reason: tlOverride.reason.trim() };
+                if (tlEndShort && tlShortOk) body.timeline_short = { note: tlShort.note.trim() };
             }
             // แคมเปญที่ล็อกไทม์ไลน์แล้ว: วันที่ / คนสร้าง ไม่ส่ง (เปลี่ยนที่ปุ่มเลื่อนไทม์ไลน์) — ฟอร์มที่เปิดค้างระหว่างมีคนเลื่อนจะได้ไม่ชน
             if (tlLocked) { delete body.start_date; delete body.end_date; delete body.creator; }
@@ -908,8 +945,10 @@ export default function ProjectForm({ editing, onClose, onSaved, focusGroup = nu
                                                         buttonText={nBundle ? `+ เลือกสินค้า (สินค้าเดี่ยว ${singles.length} · ชุด ${nBundle})` : undefined}
                                                         buttonTitle={nBundle ? 'ติ๊ก = มีแถวเดี่ยว · สินค้าที่อยู่ในชุดแล้วติ๊กเพิ่มเป็นแถวเดี่ยวได้อีก (ชุดไม่โดน)' : undefined}
                                                         // สินค้าที่ Admin ซ่อน (หน้า Products & Targets) ไม่ขึ้นให้เลือก ยกเว้นที่เลือกไว้แล้ว / แคมเปญนี้บันทึกไว้ (เอาออกแล้วติ๊กกลับได้)
+                                                        searchPlaceholder="🔍 ค้นหารหัส / ชื่อสินค้า"
                                                         options={pickableProducts(form.brand, [...savedCodes, ...(b.products || [])]).map(p => ({
                                                             value: p.code,
+                                                            search: `${p.code} ${p.name}`,
                                                             label: `${p.code} - ${p.name}${inBundle.has(p.code) && !singles.includes(p.code) ? ' · อยู่ในชุดแล้ว (ติ๊ก = เพิ่มแถวเดี่ยว)' : ''}`
                                                         }))}
                                                         selected={singles}
@@ -1296,9 +1335,24 @@ export default function ProjectForm({ editing, onClose, onSaved, focusGroup = nu
                             <div className="field">
                                 <label>{isEdit ? 'Period (End)' : 'วันจบแคมเปญ *'}</label>
                                 <DatePicker value={form.end_date} onChange={v => update('end_date', v)}
-                                    min={!isEdit ? (isDay(form.start_date) ? form.start_date : tlEarliest) : ''} />
+                                    min={!isEdit ? (tlShort.on ? tlEndBase : tlEndMin) : ''} />
                             </div>
                         </div>
+                        {/* วันจบห่างจากวันเริ่มลงคลิป ≥ 1 เดือน · งานสั้น (เช่น อีเว้นท์) ติ๊กแล้วใส่หมายเหตุ — เก็บในไทม์ไลน์ + ประวัติ (17 ธ.ค. 2026) */}
+                        {!isEdit && (
+                            <div className={'tl-override tl-short' + (tlEndShort && !tlShortOk ? ' bad' : '')}>
+                                <span className="tl-short-hint">
+                                    วันจบแคมเปญต้องห่างจากวันเริ่มลงคลิปอย่างน้อย 1 เดือน{isDay(form.start_date) ? <> — จบได้ตั้งแต่ <b>{fmtDate(tlEndMin)}</b></> : ''}
+                                </span>
+                                <label className="tl-override-check">
+                                    <input type="checkbox" checked={tlShort.on} onChange={e => setTlShort(o => ({ ...o, on: e.target.checked }))} /> งานสั้น — ต้องจบภายในไม่ถึง 1 เดือน (เช่น งานอีเว้นท์)
+                                </label>
+                                {tlShort.on && (
+                                    <input className="tl-override-reason" value={tlShort.note} maxLength={500} aria-label="หมายเหตุงานสั้น"
+                                        onChange={e => setTlShort(o => ({ ...o, note: e.target.value }))} placeholder="หมายเหตุ: ทำไมต้องจบเร็ว เช่น งานอีเว้นท์วันที่ ... (อย่างน้อย 5 ตัวอักษร)" />
+                                )}
+                            </div>
+                        )}
                         {isEdit && <p className="field-hint">แคมเปญนี้สร้างก่อนมีไทม์ไลน์ล็อก — แก้วันได้ตามเดิม · กด "ล็อกไทม์ไลน์" ในหน้าแคมเปญเพื่อใช้กติกาใหม่</p>}
                         {/* admin ข้ามกติกา 3 สัปดาห์ได้ (แคมเปญด่วน) — ต้องใส่เหตุผล เก็บไว้ในไทม์ไลน์ + ประวัติ */}
                         {/* โชว์กับ admin ตลอดตอนสร้าง (ผลรีวิว: เดิมขึ้นเฉพาะตอนเลือกวันเร็วไปแล้ว แต่ปฏิทินกดวันเร็วไม่ได้ → ช่องไม่เคยขึ้น) */}

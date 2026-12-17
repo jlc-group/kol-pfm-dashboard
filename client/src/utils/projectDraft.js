@@ -57,9 +57,10 @@ export function saveProjectDraft(uid, d, now = Date.now()) {
     // productReady / tlOverride = ความพร้อมสินค้า + admin ข้ามกติกา 3 สัปดาห์ (ไทม์ไลน์ล็อก 30 พ.ย. 2026)
     const productReady = isMap(d.productReady) ? d.productReady : {};
     const tlOverride = isMap(d.tlOverride) ? d.tlOverride : null;
-    mem = { uid, at: now, stored: false, form: d.form, adGroups: d.adGroups, productBriefs: d.productBriefs, briefFile: d.briefFile || null, pbFiles: d.pbFiles || {}, productReady, tlOverride, files };
+    const tlShort = isMap(d.tlShort) ? d.tlShort : null;   // งานสั้น (จบก่อน 1 เดือน) + หมายเหตุ · 17 ธ.ค. 2026
+    mem = { uid, at: now, stored: false, form: d.form, adGroups: d.adGroups, productBriefs: d.productBriefs, briefFile: d.briefFile || null, pbFiles: d.pbFiles || {}, productReady, tlOverride, tlShort, files };
     try {
-        window.localStorage.setItem(keyOf(uid), JSON.stringify({ v: VER, at: now, form: d.form, adGroups: d.adGroups, productBriefs: d.productBriefs, productReady, tlOverride, files }));
+        window.localStorage.setItem(keyOf(uid), JSON.stringify({ v: VER, at: now, form: d.form, adGroups: d.adGroups, productBriefs: d.productBriefs, productReady, tlOverride, tlShort, files }));
         mem.stored = true;
     } catch { /* เก็บข้ามการรีเฟรชไม่ได้ — ยังมีในหน่วยความจำ */ }
 }
@@ -70,7 +71,7 @@ export function clearProjectDraft(uid) {
 }
 
 const fromMem = () => ({ at: mem.at, form: mem.form, adGroups: mem.adGroups, productBriefs: mem.productBriefs,
-    briefFile: mem.briefFile, pbFiles: mem.pbFiles, productReady: mem.productReady || {}, tlOverride: mem.tlOverride || null, lostFiles: lostOf(mem.files, mem) });
+    briefFile: mem.briefFile, pbFiles: mem.pbFiles, productReady: mem.productReady || {}, tlOverride: mem.tlOverride || null, tlShort: mem.tlShort || null, lostFiles: lostOf(mem.files, mem) });
 
 // อ่านร่างของผู้ใช้นี้ → { at, form, adGroups, productBriefs, briefFile, pbFiles, lostFiles: [{ slot, name }] } หรือ null
 export function readProjectDraft(uid, now = Date.now()) {
@@ -99,7 +100,8 @@ export function readProjectDraft(uid, now = Date.now()) {
     if (mem && mem.uid === uid) mem = null;
     const files = (Array.isArray(raw.files) ? raw.files : []).filter(f => isMap(f) && f.slot).map(f => ({ slot: String(f.slot), name: String(f.name ?? '') }));
     const d = { at: raw.at, form: raw.form, adGroups: raw.adGroups, productBriefs: isMap(raw.productBriefs) ? raw.productBriefs : {}, briefFile: null, pbFiles: {},
-        productReady: isMap(raw.productReady) ? raw.productReady : {}, tlOverride: isMap(raw.tlOverride) ? raw.tlOverride : null };
+        productReady: isMap(raw.productReady) ? raw.productReady : {}, tlOverride: isMap(raw.tlOverride) ? raw.tlOverride : null,
+        tlShort: isMap(raw.tlShort) ? raw.tlShort : null };
     d.lostFiles = lostOf(files, d);
     return draftHasContent(d) || d.lostFiles.length ? d : null;
 }

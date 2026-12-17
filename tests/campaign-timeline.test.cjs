@@ -54,16 +54,16 @@ test('สร้าง: วันลงคลิป ≥ วันนี้ + 21 �
     let r = T.buildCreateTimeline({ ...base, start: '2026-12-20', end: '2027-01-10', items: ALL_READY });
     assert.equal(r.error.key, 'TIMELINE_TOO_SOON');
     assert.equal(r.error.earliest, '2026-12-21');
-    r = T.buildCreateTimeline({ ...base, start: '2026-12-21', end: '2027-01-10', items: ALL_READY });
+    r = T.buildCreateTimeline({ ...base, start: '2026-12-21', end: '2027-01-21', items: ALL_READY });
     assert.deepEqual([r.timeline.created_day, r.timeline.anchor_date, r.timeline.lead_days], ['2026-11-30', '2026-11-30', 21]);
-    assert.deepEqual(r.timeline.original, { start: '2026-12-21', end: '2027-01-10' });
+    assert.deepEqual(r.timeline.original, { start: '2026-12-21', end: '2027-01-21' });
     assert.deepEqual(Object.keys(r.product_check.items).sort(), ['JNP2', 'L10A', 'L23']);
     assert.equal(r.product_check.items.L23.by_name, 'แพรว');
     const items = { ...ALL_READY, JNP2: { status: 'pending', eta: '2026-12-12' }, L10A: { status: 'pending', eta: '2026-12-05' } };
     r = T.buildCreateTimeline({ ...base, start: '2027-01-01', end: '2027-01-20', items });
     assert.equal(r.error.earliest, '2027-01-02', 'นับจากของตัวที่เข้าช้าสุด 12 ธ.ค.');
     assert.match(r.error.message, /นับจากวันที่ของเข้า/);
-    r = T.buildCreateTimeline({ ...base, start: '2027-01-02', end: '2027-01-20', items });
+    r = T.buildCreateTimeline({ ...base, start: '2027-01-02', end: '2027-02-02', items });
     assert.equal(r.timeline.anchor_date, '2026-12-12');
     for (const [bad, re] of [
         [{ ...ALL_READY, JNP2: undefined }, /บอกความพร้อมของสินค้า JNP2/],
@@ -75,8 +75,39 @@ test('สร้าง: วันลงคลิป ≥ วันนี้ + 21 �
     assert.match(T.buildCreateTimeline({ ...base, start: '', end: '2027-03-10', items: ALL_READY }).error.message, /วันเริ่มลงคลิป/);
     assert.match(T.buildCreateTimeline({ ...base, start: '2027-03-10', end: '2027-03-01', items: ALL_READY }).error.message, /วันจบ/);
     // แคมเปญที่ยังไม่มีสินค้า = ไม่ต้องบอกความพร้อม
-    r = T.buildCreateTimeline({ ...base, groups: [], start: '2026-12-21', end: '2027-01-10', items: undefined });
+    r = T.buildCreateTimeline({ ...base, groups: [], start: '2026-12-21', end: '2027-01-21', items: undefined });
     assert.equal(r.product_check, null);
+});
+
+test('สร้าง: วันจบห่างจากวันเริ่มลงคลิป ≥ 1 เดือน · งานสั้น (เช่น อีเว้นท์) ต้องใส่หมายเหตุ ใครสร้างก็ได้ (17 ธ.ค. 2026)', () => {
+    // บวกเดือนแบบปฏิทิน · วันที่เกินเดือนปลายทาง = วันสุดท้ายของเดือน
+    for (const [d, want] of [['2026-12-21', '2027-01-21'], ['2026-12-31', '2027-01-31'], ['2027-01-31', '2027-02-28'], ['2028-01-31', '2028-02-29'], ['2026-11-30', '2026-12-30'], ['2027-03-31', '2027-04-30']]) {
+        assert.equal(T.minEndDay(d), want, d);
+    }
+    assert.equal(T.addMonths('2026-12-15', 2), '2027-02-15');
+    let r = T.buildCreateTimeline({ ...base, start: '2026-12-21', end: '2027-01-20', items: ALL_READY });
+    assert.deepEqual([r.error.code, r.error.key, r.error.min_end], [400, 'TIMELINE_END_TOO_SOON', '2027-01-21']);
+    assert.match(r.error.message, /อย่างน้อย 1 เดือน \(จบได้ตั้งแต่ 2027-01-21\).*งานสั้น/);
+    r = T.buildCreateTimeline({ ...base, start: '2026-12-21', end: '2027-01-21', items: ALL_READY });
+    assert.equal(r.timeline.short, undefined, 'ครบ 1 เดือนพอดี = ผ่าน ไม่ต้องมีหมายเหตุ');
+    assert.equal(T.buildCreateTimeline({ ...base, start: '2026-12-21', end: '2026-12-23', items: ALL_READY, short: { note: 'งาน' } }).error.key,
+        'TIMELINE_END_TOO_SOON', 'หมายเหตุสั้นเกิน');
+    assert.equal(T.buildCreateTimeline({ ...base, start: '2026-12-21', end: '2026-12-23', items: ALL_READY, short: { note: 12345 } }).timeline.short.note, '12345');
+    assert.equal(T.buildCreateTimeline({ ...base, start: '2026-12-21', end: '2026-12-23', items: ALL_READY, short: 'อีเว้นท์ 23 ธ.ค.' }).error.key,
+        'TIMELINE_END_TOO_SOON', 'ส่งเป็นสตริงตรง ๆ ไม่นับ');
+    // member (base.isAdmin = false) ใส่หมายเหตุแล้วผ่าน · เก็บใน timeline.short
+    r = T.buildCreateTimeline({ ...base, start: '2026-12-21', end: '2026-12-23', items: ALL_READY, short: { note: '  งานอีเว้นท์เปิดตัวสินค้า 23 ธ.ค.  ' } });
+    assert.deepEqual(r.timeline.short, { note: 'งานอีเว้นท์เปิดตัวสินค้า 23 ธ.ค.', min_end: '2027-01-21' });
+    assert.deepEqual(r.timeline.original, { start: '2026-12-21', end: '2026-12-23' });
+    assert.ok(T.buildCreateTimeline({ ...base, start: '2026-12-21', end: '2026-12-21', items: ALL_READY, short: { note: 'อีเว้นท์วันเดียว' } }).timeline, 'จบวันเดียวกับวันลงคลิปได้');
+    // วันจบไกลพอแล้ว = ไม่เก็บหมายเหตุที่ส่งมา
+    assert.equal(T.buildCreateTimeline({ ...base, start: '2026-12-21', end: '2027-02-01', items: ALL_READY, short: { note: 'ส่งมาแต่ไม่ต้องใช้' } }).timeline.short, undefined);
+    // ยังผิดกติกา 3 สัปดาห์ = แจ้งเรื่องวันลงคลิปก่อน · วันจบก่อนวันเริ่ม = แจ้งเรื่องนั้น
+    assert.equal(T.buildCreateTimeline({ ...base, start: '2026-12-20', end: '2026-12-22', items: ALL_READY }).error.key, 'TIMELINE_TOO_SOON');
+    assert.match(T.buildCreateTimeline({ ...base, start: '2026-12-25', end: '2026-12-22', items: ALL_READY, short: { note: 'งานอีเว้นท์' } }).error.message, /ไม่ก่อนวันเริ่มลงคลิป/);
+    // admin ข้ามกติกา 3 สัปดาห์ + งานสั้น พร้อมกันได้ (เก็บทั้งคู่)
+    r = T.buildCreateTimeline({ ...base, isAdmin: true, start: '2026-12-05', end: '2026-12-07', items: ALL_READY, override: { reason: 'แบรนด์เร่งด่วน' }, short: { note: 'อีเว้นท์ 7 ธ.ค.' } });
+    assert.deepEqual([r.timeline.override.reason, r.timeline.short.note, r.timeline.short.min_end], ['แบรนด์เร่งด่วน', 'อีเว้นท์ 7 ธ.ค.', '2027-01-05']);
 });
 
 test('สร้าง: admin ข้ามกติกา 3 สัปดาห์ได้เมื่อใส่เหตุผล · member ข้ามไม่ได้', () => {
@@ -87,7 +118,7 @@ test('สร้าง: admin ข้ามกติกา 3 สัปดาห์
     assert.deepEqual(r.timeline.override, { reason: 'แบรนด์เร่งด่วน', earliest: '2026-12-21' });
 });
 
-const created = T.buildCreateTimeline({ ...base, start: '2026-12-21', end: '2027-01-19', items: ALL_READY });
+const created = T.buildCreateTimeline({ ...base, start: '2026-12-21', end: '2027-01-19', items: ALL_READY, short: { note: 'จบตามรอบโปรแบรนด์' } });
 const ROW = () => ({ id: 80, name: 'แคมเปญ', status: 'Active', creator: 'แพรว', start_date: '2026-12-21', end_date: '2027-01-19', ad_groups: G,
     timeline: structuredClone(created.timeline), product_check: structuredClone(created.product_check), created_at: '2026-11-30T03:00:00.000Z' });
 const ctx = { today: '2026-12-05', isAdmin: false, hasPosted: false, at: '2026-12-05T02:00:00.000Z' };
@@ -203,6 +234,10 @@ test('หน้าเว็บคิดสูตรเดียวกับ serv
     web = await import(pathToFileURL(path.join(__dirname, '../client/src/data/campaignTimeline.js')).href);
     for (const d of ['2026-02-29', '2028-02-29', '2026-12-31', 'x', '']) assert.equal(web.isDay(d), T.isDay(d), d);
     for (const [d, n] of [['2026-11-30', 21], ['2026-12-31', 1], ['2028-02-28', 1]]) assert.equal(web.addDays(d, n), T.addDays(d, n));
+    for (let i = 0; i < 800; i += 3) { const d = T.addDays('2026-01-01', i); assert.equal(web.minEndDay(d), T.minEndDay(d), d); }
+    assert.equal(web.MIN_END_MONTHS, T.MIN_END_MONTHS);
+    assert.deepEqual(web.timelineInfo(ROW(), '2026-12-05').short, { note: 'จบตามรอบโปรแบรนด์', min_end: '2027-01-21' });
+    assert.equal(web.timelineInfo({ start_date: '2026-12-21' }, '2026-12-01').short, null);
     const items = { A: { status: 'pending', eta: '2026-12-12' }, B: { status: 'pending', eta: '2026-12-02' }, C: { status: 'ready' } };
     assert.equal(web.readinessAnchor('2026-11-30', items), T.readinessAnchor('2026-11-30', items));
     assert.equal(web.earliestPost('2026-12-12'), T.earliestPost('2026-12-12'));
@@ -271,7 +306,7 @@ const day = n => logic.todayTH && new Date(Date.parse(logic.todayTH() + 'T00:00:
 
 test('POST /api/projects (KOL): ตรวจกติกาแล้วล็อกไทม์ไลน์ · ค่า timeline ที่ส่งมาเองไม่ใช้ · Talent ไม่โดน', async () => {
     who = MEMBER;
-    const body = { name: 'ใหม่', brand: 'Beauterry', ad_groups: G, creator: 'แพรว', start_date: day(20), end_date: day(40),
+    const body = { name: 'ใหม่', brand: 'Beauterry', ad_groups: G, creator: 'แพรว', start_date: day(20), end_date: day(60),
         product_readiness: ALL_READY, timeline: { hacked: true }, timeline_override: { reason: 'อยากเร็ว ๆ' } };
     let r = await call('POST', '/api/projects', body);
     assert.equal(r.status, 400);
@@ -285,6 +320,16 @@ test('POST /api/projects (KOL): ตรวจกติกาแล้วล็อ
     assert.equal(f.product_check.items.JNP2.status, 'ready');
     assert.equal('product_readiness' in f, false);
     assert.match(logs.at(-1).summary, /ล็อกไทม์ไลน์/);
+    assert.equal(f.timeline.short, undefined);
+    // วันจบไม่ถึง 1 เดือน: ไม่มีหมายเหตุ = 400 · member ใส่หมายเหตุ = ผ่าน + เก็บ + ประวัติ
+    r = await call('POST', '/api/projects', { ...body, start_date: day(21), end_date: day(23) });
+    assert.equal(r.status, 400);
+    assert.equal((await r.json()).code, 'TIMELINE_END_TOO_SOON');
+    r = await call('POST', '/api/projects', { ...body, start_date: day(21), end_date: day(23), timeline_short: { note: 'งานอีเว้นท์ที่สยาม' } });
+    assert.equal(r.status, 201, await r.clone().text());
+    assert.equal(createdFields.at(-1).timeline.short.note, 'งานอีเว้นท์ที่สยาม');
+    assert.equal('timeline_short' in createdFields.at(-1), false, 'ไม่เก็บช่องดิบ');
+    assert.match(logs.at(-1).summary, /งานสั้น \(จบก่อน 1 เดือน\): งานอีเว้นท์ที่สยาม/);
     // admin ข้ามได้
     who = ADMIN;
     r = await call('POST', '/api/projects', { ...body, start_date: day(5), timeline_override: { reason: 'แบรนด์เร่งด่วน' } });

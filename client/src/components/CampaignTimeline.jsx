@@ -6,7 +6,7 @@ import { useAuth } from '../auth/AuthContext.jsx';
 import { fmtDate } from '../utils/date.js';
 import { productLabel } from '../data/products.js';
 import {
-    REASONS, REASON_LABEL, LEAD_DAYS, isDay, addDays, daysBetween, earliestPost, todayTH,
+    REASONS, REASON_LABEL, LEAD_DAYS, isDay, addDays, daysBetween, earliestPost, todayTH, minEndDay,
     timelineInfo, productInfo, suggestedAnchor, pendingEtaOf
 } from '../data/campaignTimeline.js';
 const maxOf = (...ds) => ds.filter(isDay).sort().pop() || null;
@@ -322,6 +322,7 @@ function HistoryModal({ project, onClose }) {
                         <div className="tl-h-head"><b>{info.legacy ? 'ล็อกไทม์ไลน์ (แคมเปญเดิม)' : 'สร้างแคมเปญ + ล็อกไทม์ไลน์'}</b>{info.createdDay ? ` · วันที่ 0 = ${fmtDate(info.createdDay)}` : ''}</div>
                         {info.original && <div className="tl-h-dates"><span>ลงคลิป <b>{fmtDate(info.original.start)}</b></span><span>จบ <b>{fmtDate(info.original.end)}</b></span></div>}
                         {info.override && <div className="tl-h-ov">admin ข้ามกติกา 3 สัปดาห์: {info.override.reason}</div>}
+                        {info.short && <div className="tl-h-ov">งานสั้น (จบก่อน 1 เดือน): {info.short.note}</div>}
                     </li>}
                 </ul>
                 {pinfo.log.length > 0 && (
@@ -408,6 +409,10 @@ export default function CampaignTimeline({ project, hasPosted = false, onChanged
             )}
             {info.locked && info.workDays !== null && info.workDays < LEAD_DAYS && (
                 <div className="tl-alert warn">KOL มีเวลาไม่ถึง 3 สัปดาห์{info.legacy ? ' (แคมเปญสร้างก่อนมีกติกา)' : info.override ? ` (admin ข้ามกติกา: ${info.override.reason})` : ''}</div>
+            )}
+            {/* งานสั้นตอนสร้าง — โชว์เฉพาะตอนวันจบปัจจุบันยังไม่ถึง 1 เดือน (เลื่อนวันจบออกไปแล้ว = ดูหมายเหตุเดิมได้ในประวัติ) */}
+            {info.locked && info.short && isDay(info.start) && isDay(info.end) && info.end < minEndDay(info.start) && (
+                <div className="tl-short-note">⏱ งานสั้น (จบก่อน 1 เดือน) — {info.short.note}</div>
             )}
             <div className="tl-actions">
                 {info.locked && !closed && <button type="button" className="btn-ghost" onClick={() => setModal('postpone')}><Icon name="calendar" size={14} /> เลื่อนไทม์ไลน์</button>}

@@ -241,14 +241,14 @@ router.post('/', async (req, res, next) => {
         const createFields = { ...req.body, team_id: teamId, created_by: req.user.id };
         // timeline / product_check สร้างที่ server เท่านั้น (ค่าที่หน้าเว็บส่งมาไม่ใช้)
         delete createFields.timeline; delete createFields.product_check;
-        delete createFields.product_readiness; delete createFields.timeline_override;
+        delete createFields.product_readiness; delete createFields.timeline_override; delete createFields.timeline_short;
         // แคมเปญ KOL (30 พ.ย. 2026): วันที่ 0 = วันนี้ · วันเริ่มลงคลิป ≥ วันเริ่มนับ + 21 วัน · บอกความพร้อมสินค้าทุกตัว · สร้างแล้วล็อกไทม์ไลน์
         if (normCampaignType(req.body.campaign_type) === 'kol') {
             const tl = timelineRules.buildCreateTimeline({
                 start: req.body.start_date, end: req.body.end_date, today: todayTH(),
                 groups: req.body.ad_groups, items: req.body.product_readiness,
                 creator: req.body.creator, isAdmin: (req.account || req.user).role === 'admin',
-                override: req.body.timeline_override, at: new Date().toISOString()
+                override: req.body.timeline_override, short: req.body.timeline_short, at: new Date().toISOString()
             });
             if (tl.error) return res.status(tl.error.code).json({ status: 'error', code: tl.error.key, message: tl.error.message, earliest: tl.error.earliest });
             createFields.creator = String(req.body.creator).trim();
@@ -286,7 +286,7 @@ router.post('/', async (req, res, next) => {
         delete createFields.expected_updated_at;
         const data = await store.projects.create(createFields);
         const tlNote = createFields.timeline
-            ? ` · ลงคลิป ${createFields.start_date} → จบ ${createFields.end_date} (ล็อกไทม์ไลน์${createFields.timeline.override ? ' · admin ข้ามกติกา 3 สัปดาห์: ' + createFields.timeline.override.reason : ''})`
+            ? ` · ลงคลิป ${createFields.start_date} → จบ ${createFields.end_date} (ล็อกไทม์ไลน์${createFields.timeline.override ? ' · admin ข้ามกติกา 3 สัปดาห์: ' + createFields.timeline.override.reason : ''}${createFields.timeline.short ? ' · งานสั้น (จบก่อน 1 เดือน): ' + createFields.timeline.short.note : ''})`
             : '';
         await record(req, data.id, 'create',
             (data.campaign_type === 'other' ? 'สร้างแคมเปญ (Talent)' : 'สร้างแคมเปญ') + tlNote, data.name, teamId);
@@ -439,7 +439,7 @@ router.put('/:id', async (req, res, next) => {
         }
         // ไทม์ไลน์ล็อก (30 พ.ย. 2026): timeline / product_check แก้ผ่านเส้นนี้ไม่ได้เลย (มีเส้นของตัวเอง)
         // แคมเปญที่ล็อกแล้ว: วันที่ / ชื่อคนสร้างที่ต่างจากในฐาน = 409 (ค่าเท่าเดิม / ไม่ส่งมา = ผ่าน · หน้าเว็บที่เปิดค้างก่อน deploy ได้ข้อความให้ F5)
-        delete req.body.timeline; delete req.body.product_check; delete req.body.product_readiness; delete req.body.timeline_override;
+        delete req.body.timeline; delete req.body.product_check; delete req.body.product_readiness; delete req.body.timeline_override; delete req.body.timeline_short;
         const lockMsg = timelineRules.lockedFieldChange(check.project, req.body);
         if (lockMsg) return res.status(409).json({ status: 'error', code: 'TIMELINE_LOCKED', message: lockMsg });
         // สลับประเภทแคมเปญทีหลังไม่ได้ — แคมเปญ KOL ที่มีรายชื่อ/คลิป/ค่าแอดอยู่แล้ว

@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 // ไทม์ไลน์ล็อก (30 พ.ย. 2026): แคมเปญ KOL ใหม่ต้องมีวันลงคลิป ≥ วันนี้ + 21 วัน · วันจบ · ชื่อคนสร้าง (Project Owner)
 // + บอกความพร้อมของสินค้าทุกตัวในกลุ่ม (store/campaignTimeline.js) — เทสต์นี้ไม่ได้ทดสอบเรื่องนั้น จึงส่งค่าที่ผ่านกติกาไปเฉย ๆ
 const tlDay = n => new Date(Date.now() + 7 * 3600 * 1000 + n * 86400000).toISOString().slice(0, 10);
-const KOL_TL = { start_date: tlDay(25), end_date: tlDay(40), creator: 'แพรว' };
+const KOL_TL = { start_date: tlDay(25), end_date: tlDay(60), creator: 'แพรว' };   // วันจบ ≥ วันลงคลิป + 1 เดือน (17 ธ.ค. 2026)
 const readyAll = groups => Object.fromEntries([...new Set((groups || []).flatMap(g => [...(g.products || []), ...(g.blocks || []).flatMap(b => b.products || [])]))].map(c => [c, { status: 'ready' }]));
 const fs = require('node:fs');
 const os = require('node:os');

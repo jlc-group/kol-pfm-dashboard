@@ -10,6 +10,8 @@
  *      เลื่อนออก = นับ 21 วันใหม่จากวันเริ่มนับใหม่ (สินค้าไม่พร้อม = วันที่ของเข้า · อื่น ๆ = วันที่กดเลื่อน)
  *   6. สร้างแล้วล็อกวันที่ทันที — ฟอร์มแก้แคมเปญแก้วันไม่ได้ เปลี่ยนได้ทางเดียวคือเลื่อนพร้อมเหตุผล
  *   admin ข้ามกติกา 21 วันได้ (ต้องใส่เหตุผล)
+ *   7. (17 ธ.ค. 2026) วันจบแคมเปญต้องห่างจากวันเริ่มลงคลิปอย่างน้อย 1 เดือนปฏิทิน — งานที่ต้องจบเร็ว (เช่น งานอีเว้นท์)
+ *      ผู้สร้างติ๊ก "งานสั้น" + ใส่หมายเหตุ (ใครสร้างก็ได้ ไม่ต้อง admin) · เก็บใน timeline.short · ใช้เฉพาะตอนสร้าง (เลื่อนไทม์ไลน์มีเหตุผลอยู่แล้ว)
  *
  * วันที่ทั้งหมดเป็นสตริง YYYY-MM-DD (เวลาไทย) คิดเลขวันแบบ UTC ล้วน — ไม่มี timezone มาเลื่อนวัน
  * หน้าเว็บมีสูตรเดียวกันที่ client/src/data/campaignTimeline.js (tests/campaign-timeline.test.cjs ยืนยันว่าตรงกัน) แก้ต้องแก้คู่กัน
@@ -17,6 +19,7 @@
  */
 
 const LEAD_DAYS = 21;
+const MIN_END_MONTHS = 1;          // วันจบ ≥ วันเริ่มลงคลิป + 1 เดือน (ไม่ถึง = งานสั้น ต้องมีหมายเหตุ)
 const MAX_AHEAD_DAYS = 366;          // วันเริ่มนับใหม่ / วันที่ของเข้า ไกลสุดจากวันนี้ (กันพิมพ์ปีผิด)
 const REASON_MIN = 5, REASON_MAX = 500, NAME_MAX = 100, NOTE_MAX = 300, LOG_MAX = 60;
 // เหตุผลการเลื่อน — label อยู่ที่หน้าเว็บ (TIMELINE_REASON_LABEL) · typo = กรอกวันผิด (ไม่นับเป็นการเลื่อน)
@@ -37,6 +40,16 @@ function addDays(day, n) {
     d.setUTCDate(d.getUTCDate() + n);
     return d.toISOString().slice(0, 10);
 }
+// บวกเดือนแบบปฏิทิน — วันที่เกินจำนวนวันของเดือนปลายทาง = วันสุดท้ายของเดือน (31 ม.ค. + 1 เดือน = 28/29 ก.พ.)
+function addMonths(day, n) {
+    const [y, m, d] = day.split('-').map(Number);
+    const first = new Date(Date.UTC(y, m - 1 + n, 1));
+    const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+    first.setUTCDate(Math.min(d, last));
+    return first.toISOString().slice(0, 10);
+}
+// วันจบแคมเปญเร็วสุดแบบปกติ = วันเริ่มลงคลิป + 1 เดือน (ผู้ใช้สั่ง 17 ธ.ค. 2026) · เร็วกว่านี้ = งานสั้น ต้องมีหมายเหตุ
+const minEndDay = start => addMonths(start, MIN_END_MONTHS);
 const daysBetween = (a, b) => Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400000);
 const maxDay = (...ds) => ds.filter(isDay).sort().pop() || null;
 // วันที่ตามเวลาไทยของ timestamp (created_at) — แคมเปญเดิมที่กดล็อกทีหลังใช้วันที่สร้างจริงเป็นวันที่ 0
@@ -76,9 +89,9 @@ const err = (code, message, extra = {}) => ({ error: { code, message, ...extra }
 
 /**
  * ตอนสร้างแคมเปญ KOL: ตรวจกติกา แล้วคืนค่า timeline + product_check ที่จะเก็บ
- * input: { start, end, today, groups, items, creator, isAdmin, override: {reason}, at }
+ * input: { start, end, today, groups, items, creator, isAdmin, override: {reason}, short: {note}, at }
  */
-function buildCreateTimeline({ start, end, today, groups, items, creator, isAdmin, override, at }) {
+function buildCreateTimeline({ start, end, today, groups, items, creator, isAdmin, override, short, at }) {
     if (!text(creator, NAME_MAX)) return err(400, 'เลือก Project Owner (คนสร้างแคมเปญ) ก่อน — ใช้เป็นชื่อคนรับผิดชอบไทม์ไลน์');
     if (!isDay(start) || !isDay(end)) return err(400, 'ใส่วันเริ่มลงคลิป (KOL) และวันจบแคมเปญ');
     const codes = campaignProductCodes(groups);
@@ -105,8 +118,20 @@ function buildCreateTimeline({ start, end, today, groups, items, creator, isAdmi
         ov = { reason, earliest };
     }
     if (end < start) return err(400, 'วันจบแคมเปญต้องไม่ก่อนวันเริ่มลงคลิป');
+    // จบเร็วกว่า 1 เดือน = งานสั้น ต้องมีหมายเหตุ (ส่งหมายเหตุมาแต่วันจบไกลพอ = ไม่เก็บ)
+    const minEnd = minEndDay(start);
+    let sh = null;
+    if (end < minEnd) {
+        const note = text(short && short.note, REASON_MAX);
+        if (note.length < REASON_MIN) {
+            return err(400, `วันจบแคมเปญต้องห่างจากวันเริ่มลงคลิปอย่างน้อย 1 เดือน (จบได้ตั้งแต่ ${minEnd}) — งานที่ต้องจบเร็ว เช่น งานอีเว้นท์ ติ๊ก "งานสั้น" แล้วใส่หมายเหตุอย่างน้อย ${REASON_MIN} ตัวอักษร (ไม่เห็นช่องนี้ = กด F5)`,
+                { key: 'TIMELINE_END_TOO_SOON', min_end: minEnd });
+        }
+        sh = { note, min_end: minEnd };
+    }
     const timeline = { v: 1, locked_at: at, created_day: today, anchor_date: anchor, lead_days: LEAD_DAYS, original: { start, end }, changes: [] };
     if (ov) timeline.override = ov;
+    if (sh) timeline.short = sh;
     const product_check = codes.length
         ? { items: clean, log: [{ at, by_name: text(creator, NAME_MAX), text: 'บอกความพร้อมตอนสร้างแคมเปญ' }] }
         : null;
@@ -243,6 +268,6 @@ function lockedFieldChange(row, body) {
 }
 
 module.exports = {
-    LEAD_DAYS, REASONS, REASON_LABEL, isDay, addDays, daysBetween, dayTH, campaignProductCodes, readinessAnchor, earliestPost,
+    LEAD_DAYS, MIN_END_MONTHS, REASONS, REASON_LABEL, isDay, addDays, addMonths, minEndDay, daysBetween, dayTH, campaignProductCodes, readinessAnchor, earliestPost,
     buildCreateTimeline, applyTimelineChange, applyProductCheck, lockLegacyTimeline, lockedFieldChange
 };

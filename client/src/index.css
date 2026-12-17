@@ -2046,6 +2046,12 @@ a.ads-thumb:focus-visible { outline: 2px solid var(--mint-dark); outline-offset:
 .pms-empty { padding: 12px; text-align: center; color: var(--muted); font-size: 12.5px; }
 .pms-all { width: 100%; margin-bottom: 5px; padding: 8px; border: 1px dashed var(--mint); border-radius: 9px; background: var(--bg-soft); color: var(--mint-dark); font-weight: 700; font-size: 12.5px; cursor: pointer; position: sticky; top: 0; z-index: 1; }
 .pms-all:hover { background: #dcefe5; }
+/* หัวกล่อง (ช่องค้นหา + ปุ่มเลือกทั้งหมด) ล็อกบนสุดตอนเลื่อน — 15 ธ.ค. 2026 · ปุ่มเลือกทั้งหมดไม่ต้อง sticky เองแล้ว */
+.pms-head { position: sticky; top: -6px; z-index: 1; background: #fff; margin: -6px -6px 0; padding: 6px 6px 5px; }
+.pms-head .pms-all { position: static; margin-bottom: 0; }
+/* .pms-panel นำหน้า — ชนะ .field input / .modal input (0,1,1) ของฟอร์ม */
+.pms-panel .pms-search { width: 100%; margin-bottom: 5px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 9px; background: #fff; font-size: 12.5px; color: var(--text); }
+.pms-panel .pms-search:focus { outline: none; border-color: var(--mint); box-shadow: 0 0 0 3px rgba(16,185,129,.12); }
 .pms-done { width: 100%; margin-top: 4px; padding: 9px; border: none; border-radius: 9px; background: var(--mint); color: #fff; font-weight: 700; font-size: 12.5px; cursor: pointer; position: sticky; bottom: 0; }
 .pms-done:hover { background: var(--mint-dark); }
 /* ลิงก์ช่อง KOL (Link Account · 18 พ.ย. 2026) — ไม่ตรง Platform = กรอบแดง + ข้อความใต้ช่อง (แถวกรอก / ฟอร์ม) */
@@ -3816,6 +3822,12 @@ button { color: inherit; }
 .tl-override { display: flex; flex-direction: column; gap: 6px; padding: 8px 12px; border-radius: 10px; background: #fff7e6; margin-bottom: 10px; }
 .tl-override-check { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: #b45309; font-weight: 700; }
 .tl-override-reason { font-size: 12.5px; padding: 6px 9px; border: 1px solid #fde68a; border-radius: 8px; }
+/* งานสั้น (วันจบก่อน 1 เดือน · 17 ธ.ค. 2026) — กล่องเดียวกับ admin ข้ามกติกา · พื้นเขียวอ่อนตอนปกติ แดงอ่อนตอนเลือกวันจบเร็วแต่ยังไม่ใส่หมายเหตุ */
+.tl-short { background: #f4fbf8; margin-top: -4px; }
+.tl-short.bad { background: #fdecef; }
+.tl-short-hint { font-size: 12px; color: var(--muted); }
+.tl-short.bad .tl-short-hint { color: #be123c; }
+.tl-short-note { font-size: 12.5px; padding: 7px 11px; border-radius: 9px; background: #fff7e6; color: #92400e; margin: 6px 0; }
 .pcard-tl { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0 0; }
 /* radio / checkbox ในฟอร์มไทม์ไลน์ — กันสไตล์ช่องกรอกของ .field / .modal (width 100% · padding) ดึงจนเพี้ยน (แบบเดียวกับ .tek-cart) */
 .field .tl-ready-opt, .field .tl-behalf, .field .tl-override-check, .modal .tl-ready-opt, .modal .tl-behalf, .modal .tl-override-check {
